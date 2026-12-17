@@ -6,10 +6,13 @@ piece alone. Every header this crate writes or checks would carry a CRC that cov
 
 Expected to fail: the harness's `assert_eq!(crc::crc32_pieces(&pieces), whole)`, on any input whose cuts
 leave a nonempty piece before a later one.
+
+Region: 1 src/crc.rs crc32_pieces sha256:e2aec4d9694a98959b921e6e7e6ba786bc12825a728d96c50a37fb4f54a45511
+
 diff --git a/src/crc.rs b/src/crc.rs
 --- a/src/crc.rs
 +++ b/src/crc.rs
-@@ -47,7 +47,7 @@ pub fn crc32(bytes: &[u8]) -> u32 {
+@@ -47,7 +47,7 @@
  pub(crate) fn crc32_pieces(pieces: &[&[u8]]) -> u32 {
      let mut crc = !0u32;
      for piece in pieces {

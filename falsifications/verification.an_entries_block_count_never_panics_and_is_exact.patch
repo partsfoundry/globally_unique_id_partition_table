@@ -5,10 +5,13 @@ so the range `0 ..= u64::MAX` overflows: a panic with overflow checks on, a coun
 them off.
 
 Expected to fail: the arithmetic overflow check in `blocks`, reached through the harness's `blocks` call.
+
+Region: 1 src/entry.rs Entry::blocks sha256:ac9e38be98e0497634161bd260fcf6a22deeaab53fb21851bd9c4e656d28f1de
+
 diff --git a/src/entry.rs b/src/entry.rs
 --- a/src/entry.rs
 +++ b/src/entry.rs
-@@ -149,12 +149,10 @@ impl Entry {
+@@ -149,12 +149,10 @@
      /// range `0 ..= u64::MAX`). [`crate::PartitionTable`] rejects both, so a partition obtained
      /// from a parsed table always has a size.
      pub const fn blocks(&self) -> Option<u64> {

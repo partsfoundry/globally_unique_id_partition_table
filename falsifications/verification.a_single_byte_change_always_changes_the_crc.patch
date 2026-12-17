@@ -5,10 +5,12 @@ Two buffers that differ only in the top bit of one byte then have the same CRC.
 
 Expected to fail: the harness's `assert_ne!(crc::crc32(&bytes), before)`.
 
+Region: 1 src/crc.rs update sha256:21ebaefcedd13054e50c4df549311f84998a1cf2533b8422936b2113f894df36
+
 diff --git a/src/crc.rs b/src/crc.rs
 --- a/src/crc.rs
 +++ b/src/crc.rs
-@@ -55,7 +55,7 @@ pub(crate) fn crc32_pieces(pieces: &[&[u8]]) -> u32 {
+@@ -55,7 +55,7 @@
  /// One pass of the table loop over `bytes`, carrying `crc` in its internal (un-complemented) form.
  fn update(mut crc: u32, bytes: &[u8]) -> u32 {
      for &b in bytes {

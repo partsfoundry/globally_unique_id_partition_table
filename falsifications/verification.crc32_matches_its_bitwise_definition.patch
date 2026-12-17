@@ -6,10 +6,12 @@ happened to hit a byte whose eighth round matters.
 
 Expected to fail: the harness's `assert_eq!(crc::crc32(&bytes), crc::crc32_bitwise(&bytes))`.
 
+Region: 1 src/crc.rs - sha256:b5ce29ccb1ffa5a81ef3bc1f439c5486d940e5c98f1f464ad4c4300a262476bf
+
 diff --git a/src/crc.rs b/src/crc.rs
 --- a/src/crc.rs
 +++ b/src/crc.rs
-@@ -20,7 +20,7 @@ const TABLE: [u32; 256] = {
+@@ -20,7 +20,7 @@
      while i < 256 {
          let mut c = i as u32;
          let mut bit = 0;

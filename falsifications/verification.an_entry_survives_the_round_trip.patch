@@ -4,10 +4,12 @@ The defect: `Entry::encode` writes the UTF-16 name units big-endian where `decod
 
 Expected to fail: the harness's `assert_eq!(Entry::decode(&bytes).encode(), bytes)`.
 
+Region: 1 src/entry.rs Entry sha256:e7a1426fe029a52c69cd26f05d08a8c0fcb40470f7020a622dcddb7d1d30d222
+
 diff --git a/src/entry.rs b/src/entry.rs
 --- a/src/entry.rs
 +++ b/src/entry.rs
-@@ -215,7 +215,7 @@ impl Entry {
+@@ -215,7 +215,7 @@
          bytes[at::ATTRIBUTES..at::ATTRIBUTES + 8].copy_from_slice(&self.attributes.to_le_bytes());
          for (i, unit) in self.name.iter().enumerate() {
              let o = at::NAME + i * 2;
