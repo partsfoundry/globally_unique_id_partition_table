@@ -14,4 +14,4 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-    uses: partsfoundry/crate-workflows/.github/workflows/stale-pull-requests.yml@cc7b36fa1475ada66bbf95bf7e0572dcb845952a
+    uses: partsfoundry/crate-workflows/.github/workflows/stale-pull-requests.yml@cc7b36fa1475ada66bbf95bf7e0572dcb845952a # v34
