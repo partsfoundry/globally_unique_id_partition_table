@@ -6,10 +6,12 @@ own writer just made.
 
 Expected to fail: the harness's `assert!(h.last_usable_logical_block_address + span < h.alternate_logical_block_address)`.
 
+Region: 1 src/table.rs PartitionTable::create sha256:cae078725f971cb7e0513246eacc55bd4e70ae8f4e35c50cfe9b7f78ed905464
+
 diff --git a/src/table.rs b/src/table.rs
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -263,7 +263,7 @@ impl<'a> PartitionTable<'a> {
+@@ -263,7 +263,7 @@
                  need,
              });
          }

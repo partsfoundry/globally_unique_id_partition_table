@@ -5,10 +5,12 @@ blocks gets a header that decodes with a smaller usable range than it was built 
 
 Expected to fail: the harness's `assert_eq!(Header::decode_fields(&block), header)`.
 
+Region: 1 src/header.rs Header::encode_fields sha256:7592720e16f6c83828e159134ec754ea1cdcc4dd67f69f856299d44deb637654
+
 diff --git a/src/header.rs b/src/header.rs
 --- a/src/header.rs
 +++ b/src/header.rs
-@@ -239,7 +239,7 @@ impl Header {
+@@ -239,7 +239,7 @@
          put64(
              block,
              at::LAST_USABLE_LOGICAL_BLOCK_ADDRESS,

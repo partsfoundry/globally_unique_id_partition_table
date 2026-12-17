@@ -8,10 +8,12 @@ Partition vector test in `guid.rs`, not this harness.
 
 Expected to fail: the harness's `assert_eq!(guid::to_disk(guid::from_disk(bytes)), bytes)`.
 
+Region: 1 src/guid.rs SWAP sha256:697e5bc05a7c76a01e8668e4701439baeb732eb1bb699a5e1c02e516d441316f
+
 diff --git a/src/guid.rs b/src/guid.rs
 --- a/src/guid.rs
 +++ b/src/guid.rs
-@@ -13,7 +13,7 @@ pub use uuid::Uuid;
+@@ -13,7 +13,7 @@
  
  /// Which RFC 9562 byte each on-disk byte holds: the first three fields reversed, the last two not.
  /// The same table read either way, because each swap is its own inverse.

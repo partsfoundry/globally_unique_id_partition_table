@@ -105,9 +105,9 @@ pub enum Error {
     /// index first.
     PartitionsOverlap {
         /// The lower entry index.
-        first: usize,
+        lower: usize,
         /// The higher entry index.
-        second: usize,
+        higher: usize,
     },
     /// The backup header disagrees with the primary about something they must agree on.
     Backup(BackupMismatch),
@@ -246,8 +246,8 @@ impl core::fmt::Display for Error {
             Error::PartitionOutsideUsable { index } => {
                 write!(f, "partition {index} is outside the usable range")
             }
-            Error::PartitionsOverlap { first, second } => {
-                write!(f, "partitions {first} and {second} overlap")
+            Error::PartitionsOverlap { lower, higher } => {
+                write!(f, "partitions {lower} and {higher} overlap")
             }
             Error::Backup(m) => write!(f, "the backup header disagrees about {m}"),
             Error::MasterBootRecord(p) => write!(f, "the protective MBR is wrong: {p}"),
@@ -325,8 +325,8 @@ mod tests {
             Error::PartitionRange { index: 1 },
             Error::PartitionOutsideUsable { index: 1 },
             Error::PartitionsOverlap {
-                first: 0,
-                second: 1,
+                lower: 0,
+                higher: 1,
             },
             Error::Backup(BackupMismatch::DiskGuid),
             Error::MasterBootRecord(MasterBootRecordProblem::Signature),

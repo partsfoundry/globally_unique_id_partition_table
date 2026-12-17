@@ -5,10 +5,13 @@ dropped, so a header whose usable range starts inside its own array is accepted,
 written there would overwrite the table.
 
 Expected to fail: the assertion that the primary array ends at or before the first usable block.
+
+Region: 1 src/table.rs PartitionTable::checked sha256:9447406b222b6f78b12ac20aeb4838cc0abfd8abb9c137079cf2fc6e2fa071a8
+
 diff --git a/src/table.rs b/src/table.rs
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -171,7 +171,6 @@ impl<'a> PartitionTable<'a> {
+@@ -171,7 +171,6 @@
          // `>=`, not `>`: `block_count - backup_reserved` IS the backup array's first block (what
          // `backup_entry_array_logical_block_address` computes), so equality puts a usable block inside the backup array.
          if header.entry_array_logical_block_address <= PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS

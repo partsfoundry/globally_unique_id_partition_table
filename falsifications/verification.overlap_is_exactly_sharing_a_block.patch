@@ -5,10 +5,12 @@ block (one ends exactly where the next begins) are reported as disjoint.
 
 Expected to fail: the harness's `assert_eq!(a.overlaps(&b), shared)`.
 
+Region: 1 src/entry.rs Entry::overlaps sha256:e2095b0e645d1e1592f230db5a7b0f7f02c0c028b9aebdad491d2b6fa8084907
+
 diff --git a/src/entry.rs b/src/entry.rs
 --- a/src/entry.rs
 +++ b/src/entry.rs
-@@ -228,7 +228,7 @@ impl Entry {
+@@ -228,7 +228,7 @@
      pub const fn overlaps(&self, other: &Entry) -> bool {
          self.is_used()
              && other.is_used()

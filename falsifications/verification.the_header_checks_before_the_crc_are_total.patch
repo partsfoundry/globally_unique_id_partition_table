@@ -6,10 +6,13 @@ end and panics on hostile input.
 
 Expected to fail: the harness's `assert!(size <= block.len())`, on any header that passes the other
 checks and declares a size above 512.
+
+Region: 1 src/header.rs Header::decode_checks sha256:0e8f8f5ddcc70dd43642d2bbf05ad43b9cb63d24794f94f500e78b40730b0579
+
 diff --git a/src/header.rs b/src/header.rs
 --- a/src/header.rs
 +++ b/src/header.rs
-@@ -146,7 +146,7 @@ impl Header {
+@@ -146,7 +146,7 @@
              return Err(Error::Revision(revision));
          }
          let header_size = le32(block, at::HEADER_BYTES);

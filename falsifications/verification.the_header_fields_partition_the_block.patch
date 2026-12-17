@@ -5,10 +5,12 @@ the `entry_size_bytes` bytes belong to nobody. Re-encoding writes the count's by
 
 Expected to fail: the harness's `assert_eq!(round_tripped[24..92], block[24..92])`.
 
+Region: 1 src/header.rs Header::decode_fields sha256:b5b671b7ad8403c1e3d808c494020f6d579a0acdfcdb56ee200337b9a4fe1c82
+
 diff --git a/src/header.rs b/src/header.rs
 --- a/src/header.rs
 +++ b/src/header.rs
-@@ -185,7 +185,7 @@ impl Header {
+@@ -185,7 +185,7 @@
              ),
              entry_array_logical_block_address: le64(block, at::ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS),
              entry_count: le32(block, at::ENTRY_COUNT),

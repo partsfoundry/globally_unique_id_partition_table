@@ -1,7 +1,12 @@
 # globally_unique_id_partition_table
 
+[![check](https://github.com/partsfoundry/globally_unique_id_partition_table/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/globally_unique_id_partition_table/actions/workflows/ci.yml?query=branch%3Amain)
+[![proofs](https://github.com/partsfoundry/globally_unique_id_partition_table/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/globally_unique_id_partition_table/actions/workflows/proofs.yml?query=branch%3Amain)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/globally_unique_id_partition_table#license)
+[![minimum Rust version](https://img.shields.io/badge/rust-1.89%2B-blue.svg)](https://github.com/partsfoundry/globally_unique_id_partition_table/blob/main/Cargo.toml)
+
 The globally unique ID (GUID) partition table of the Unified Extensible Firmware
-Interface (UEFI) 2.10, section 5.3, the GPT (GUID
+Interface (UEFI) 2.10, section 5.3, the GPT (Guid
 Partition Table): reading one, writing one, and refusing a bad one. The three letters "GPT" are the
 UEFI disk format and have nothing to do with language models. `no_std`, no allocation, no `unsafe`,
 no I/O of any kind. Every function takes bytes the caller already read and returns bytes the caller
@@ -18,19 +23,19 @@ protective master boot record (MBR).
   `parse` takes the disk's size from the header and never sees the device, so a caller runs three more
   checks after it: `check_disk_size` against the device, `check_backup` against the last block, and
   `check_protective_master_boot_record` against block 0. `check_backup` compares the backup copy field by field.
-  `parse_backup` opens a disk whose primary is damaged from its last block alone, and returns a
+  `parse_backup` opens a disk with a damaged primary from its last block alone, and returns a
   table normalized to the primary's orientation, so `write_primary_header` and `entry_array`
   restore the primary. `create` builds a table, and
   `write_protective_master_boot_record`, `write_primary_header` and `write_backup_header` lay it out. `master_boot_record::validate`
   refuses a hybrid MBR on purpose (one disk described twice by tools that will
   not agree for long).
 - `Entry::decode` judges nothing: every one of 2^1024 bit patterns is an entry, so the round trip
-  is provable over all of them. An entry is unused when its type GUID is all zero, and only then.
-- A GUID is mixed-endian on disk: the first three groups are little-endian integers and the last two
+  is provable over all of them. Only an all-zero type GUID makes an entry unused.
+- A GUID uses mixed-endian order on disk: the first three groups are little-endian integers and the last two
   are bytes in the order written. `guid::from_disk` and `guid::to_disk` are the only functions that
   see on-disk bytes, so a `Uuid` here is always in the order of Request for Comments 9562.
 - `last_logical_block_address` is inclusive. A one-block partition has `first_logical_block_address == last_logical_block_address`.
-- `entry_count * entry_size_bytes` from a hostile header is computed without overflow and returns an
+- The crate computes `entry_count * entry_size_bytes` from a hostile header without overflow and returns an
   error, never a shortened CRC.
 - `span::Span::covering` turns a byte range into whole transfers.
 - `guid::types` names the well-known type GUIDs. A system's own private types belong to that system
@@ -98,8 +103,8 @@ from the crate root makes its harness fail at its own assertion.
   LBA n-1   backup header    the same header, my_logical_block_address and alternate_logical_block_address swapped
 ```
 
-Four CRC-32s (a header CRC and an array CRC, each stored twice) make a GPT a format that can tell
-you it is broken, so every check here is an error and never a warning.
+Four CRC-32s (a header CRC and an array CRC, each stored twice) let a GPT detect damage, so every
+check here returns an error and never a warning.
 
 ## Building and testing
 
