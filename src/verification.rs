@@ -320,9 +320,9 @@ const PIECES_BYTES: usize = 2;
 fn the_header_crc_in_pieces_is_the_crc_of_the_whole() {
     let bytes: [u8; PIECES_BYTES] = kani::any();
     let whole = crc::crc32(&bytes);
-    for first in 0..=PIECES_BYTES {
-        for second in first..=PIECES_BYTES {
-            let pieces = [&bytes[..first], &bytes[first..second], &bytes[second..]];
+    for start in 0..=PIECES_BYTES {
+        for split in start..=PIECES_BYTES {
+            let pieces = [&bytes[..start], &bytes[start..split], &bytes[split..]];
             assert_eq!(crc::crc32_pieces(&pieces), whole);
         }
     }

@@ -129,8 +129,8 @@ fn partitions_that_share_one_block_overlap() {
     assert_eq!(
         build(&[a, touching]).err(),
         Some(Error::PartitionsOverlap {
-            first: 0,
-            second: 1
+            lower: 0,
+            higher: 1
         })
     );
 
@@ -141,8 +141,8 @@ fn partitions_that_share_one_block_overlap() {
     assert_eq!(
         build(&[touching, a]).err(),
         Some(Error::PartitionsOverlap {
-            first: 0,
-            second: 1
+            lower: 0,
+            higher: 1
         })
     );
     // Nor does distance in the array: entry 0 against entry 3, with holes between.
@@ -150,8 +150,8 @@ fn partitions_that_share_one_block_overlap() {
     assert_eq!(
         build(&far).err(),
         Some(Error::PartitionsOverlap {
-            first: 0,
-            second: 3
+            lower: 0,
+            higher: 3
         })
     );
 }

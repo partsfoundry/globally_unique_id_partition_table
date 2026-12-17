@@ -1,4 +1,4 @@
-//! **The globally unique ID (GUID) partition table**, the GPT (GUID Partition Table):
+//! **The globally unique ID (GUID) partition table**, the GPT (Guid Partition Table):
 //! reading one, writing one, and refusing a bad one.
 //!
 //! The disk format of the Unified Extensible Firmware Interface (UEFI) 2.10 section 5.3, not the

@@ -605,8 +605,8 @@ pub(crate) fn check_partitions(
         for j in (i + 1)..count {
             if e.overlaps(&at(j)) {
                 return Err(Error::PartitionsOverlap {
-                    first: i,
-                    second: j,
+                    lower: i,
+                    higher: j,
                 });
             }
         }

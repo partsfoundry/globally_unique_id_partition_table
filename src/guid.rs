@@ -115,7 +115,7 @@ pub mod types {
         &[0xAF, 0x44, 0x4C, 0x6F, 0x28, 0x0D, 0x3F, 0xAE],
     );
 
-    /// Linux Unified Key Setup (LUKS), Linux's encrypted-volume container. Recognised so that a
+    /// Linux Unified Key Setup (LUKS), Linux's encrypted-volume container. Recognized so that a
     /// tool can say "encrypted, and this crate does not open it" instead of reporting an unreadable
     /// filesystem.
     pub(crate) const LINUX_LUKS: Uuid = Uuid::from_fields(
@@ -141,7 +141,7 @@ pub mod types {
         &[0xAA, 0x11, 0x00, 0x30, 0x65, 0x43, 0xEC, 0xAC],
     );
 
-    /// A short name for a type GUID, or `None` for one this crate does not recognise.
+    /// A short name for a type GUID, or `None` for one this crate does not recognize.
     ///
     /// Deliberately returns `None` rather than a placeholder: a partition tool should print the raw
     /// GUID for an unknown type, because that is the string a person can look up.

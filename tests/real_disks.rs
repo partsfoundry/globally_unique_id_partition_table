@@ -90,7 +90,7 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     assert_eq!(parts[2].1.type_guid, private_type);
     assert_eq!(types::name(parts[2].1.type_guid), None);
     // The fixture's label is "cricker data", from before the operating system was renamed, on purpose: a pre-rename disk is the recovery case, and the GUID, not the label, is
-    // what is recognised.
+    // what is recognized.
     assert_eq!(name_of(&parts[2].1), "cricker data");
     assert_eq!(
         parts[2].1.last_logical_block_address,
@@ -121,7 +121,7 @@ fn macos_writes_a_table_we_accept_whole() {
         .unwrap();
 
     // Same geometry as sgdisk's, independently arrived at. 128 entries at 128 bytes is not in the
-    // spec as a requirement, it is just what everybody does, and here are two everybodies.
+    // spec as a requirement, it is just what everybody does, and these two disks agree on it.
     assert_eq!(table.entry_count(), 128);
     assert_eq!(table.first_usable_logical_block_address(), 34);
     assert_eq!(table.last_usable_logical_block_address(), BLOCKS - 34);
@@ -427,10 +427,10 @@ fn a_hybrid_mbr_is_refused_by_name() {
     let mut block = SGDISK_HEAD[..BLOCK].to_vec();
     globally_unique_id_partition_table::master_boot_record::validate(&block, BLOCKS).unwrap();
 
-    let second = 446 + 16;
-    block[second + 4] = 0x83; // Linux, in the old MBR type space
-    block[second + 8..second + 12].copy_from_slice(&2048u32.to_le_bytes());
-    block[second + 12..second + 16].copy_from_slice(&8192u32.to_le_bytes());
+    let record_offset = 446 + 16;
+    block[record_offset + 4] = 0x83; // Linux, in the old MBR type space
+    block[record_offset + 8..record_offset + 12].copy_from_slice(&2048u32.to_le_bytes());
+    block[record_offset + 12..record_offset + 16].copy_from_slice(&8192u32.to_le_bytes());
     assert_eq!(
         globally_unique_id_partition_table::master_boot_record::validate(&block, BLOCKS),
         Err(Error::MasterBootRecord(
@@ -527,11 +527,11 @@ fn a_table_cloned_onto_another_size_of_disk_is_refused_by_the_size_check() {
 #[test]
 fn a_typed_record_of_zero_blocks_is_not_a_hybrid() {
     let mut block = SGDISK_HEAD[..BLOCK].to_vec();
-    let second = 446 + 16;
-    block[second + 4] = 0x83;
+    let record_offset = 446 + 16;
+    block[record_offset + 4] = 0x83;
     globally_unique_id_partition_table::master_boot_record::validate(&block, BLOCKS)
         .expect("a zero-size record may be ignored");
-    block[second + 12] = 1;
+    block[record_offset + 12] = 1;
     assert_eq!(
         globally_unique_id_partition_table::master_boot_record::validate(&block, BLOCKS),
         Err(Error::MasterBootRecord(

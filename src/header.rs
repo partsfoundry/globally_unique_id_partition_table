@@ -1,7 +1,7 @@
 //! The GPT header: 92 bytes at LBA 1, and the same 92 bytes again at the disk's last LBA.
 //!
 //! [`Header::decode`] answers only "are these bytes a GPT header?". It knows neither the disk's
-//! size nor which copy it holds, so every judgement that needs the disk is in
+//! size nor which copy it holds, so every judgment that needs the disk is in
 //! [`crate::PartitionTable`], and the backup decodes on its own terms
 //! before anything compares it with the primary.
 

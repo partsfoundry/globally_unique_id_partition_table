@@ -2,7 +2,7 @@
 //!
 //! The Institute of Electrical and Electronics Engineers (IEEE) 802.3 / zlib / Portable Network
 //! Graphics (PNG) variant: reflected, polynomial `0x04C11DB7` written reversed as
-//! `0xEDB88320`, initialised to all ones and complemented at the end. UEFI 2.10 section 5.3.2
+//! `0xEDB88320`, initialized to all ones and complemented at the end. UEFI 2.10 section 5.3.2
 //! specifies it by reference to "the 32-bit CRC algorithm". Four CRCs guard a GPT: each header's,
 //! over the size it declares (92 bytes in practice), and each copy of the entry array's. [`crc32`]
 //! is table-driven for the exhaustive tests; `crc32_bitwise` keeps the definition, and
@@ -64,7 +64,7 @@ fn update(mut crc: u32, bytes: &[u8]) -> u32 {
 /// polynomial back in.
 ///
 /// Not the fast path and not public: it is what the table-driven version is proved against, the
-/// only defence against a subtly wrong table.
+/// only defense against a subtly wrong table.
 #[cfg(any(test, kani))]
 pub(crate) fn crc32_bitwise(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
