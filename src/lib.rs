@@ -18,11 +18,11 @@
 //! version or a variant, and it adds only the on-disk byte order ([`guid::from_disk`] and
 //! [`guid::to_disk`]).
 
-//! Name: ratified 2026-12-03 (calef, `design/decisions/` §154 (the acronym test is whether the
-//! phrase is spoken)): "GUID partition table" and "globally unique ID" are both spoken, so
-//! the name expands all the way, with `id` spelled `id`. Refused `gpt` and `guid_partition_table`. Known cost: datasheets,
-//! error messages and this kernel's own output say `gpt`, so grepping the printed word will not
-//! find this identifier. UEFI's own vocabulary (`GPT`, the GPT header) keeps its spelling.
+//! Name: ratified 2026-12-03 (calef). "GUID partition table" and "globally unique ID" are both
+//! spoken, so the name expands all the way, with `id` spelled `id`. Refused `gpt` and
+//! `guid_partition_table`. Known cost: datasheets, error messages and this kernel's own output say
+//! `gpt`, so grepping the printed word will not find this identifier. UEFI's own vocabulary (`GPT`,
+//! the GPT header) keeps its spelling.
 
 #![no_std]
 #![forbid(unsafe_code)]
