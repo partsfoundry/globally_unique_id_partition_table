@@ -174,7 +174,7 @@ would fail on every real disk.
 The first attempt at the header round trip went through `encode_into` and `decode`, so the formula
 carried two 92-byte CRCs over symbolic bytes, and it ran 274 seconds without finishing. The
 measured reason shows in the two CRC harnesses: one table CRC plus one bitwise CRC over 8 symbolic
-bytes takes 20 seconds, and two table CRCs over the same 8 bytes takes 33 seconds. So a table CRC
+bytes takes 20 seconds, and two table CRCs over the same 8 bytes take 33 seconds. So a table CRC
 costs the solver roughly five times what a bitwise one costs. A table lookup on a symbolic index
 is a 256-way multiplexer, and there is one per byte from the first symbolic byte onward.
 
