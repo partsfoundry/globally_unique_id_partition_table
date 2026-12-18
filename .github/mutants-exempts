@@ -13,3 +13,5 @@ src/span.rs: replace > with == in Span::covering # offset is a remainder mod tra
 src/span.rs: replace > with >= in Span::covering # offset is a remainder mod transfer, below u64::MAX and never equal to it; >= and > against usize::MAX as u64 (u64::MAX on a 64-bit host) are both false for every offset
 src/span.rs: replace match guard n <= usize::MAX as u64 with true in Span::buffer_size_bytes # on the 64-bit hosts the gate runs on usize::MAX as u64 is u64::MAX, so the guard is always true
 src/table.rs: replace < with <= in PartitionTable<'a>::checked # at block_count == backup_reserved the subtraction below is zero and last_usable >= 0 is true for every u64, so the same error returns
+src/guid.rs: replace += with *= in from_disk # the loop exits only on i < 16, so i *= 1 keeps i at 0 and the mutant hangs to the timeout; the tests pin the mapping
+src/guid.rs: replace += with *= in to_disk # the loop exits only on i < 16, so i *= 1 keeps i at 0 and the mutant hangs to the timeout; the tests pin the mapping
