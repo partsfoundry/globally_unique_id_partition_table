@@ -82,16 +82,12 @@ Seventeen Kani harnesses, in `src/verification.rs`, each with a falsification pa
 - `the_entry_array_check_is_total`, `the_table_checks_are_total_on_one_entry` and
   `the_partition_checks_are_total_on_one_entry`, which with the two `Header::decode` stages make
   `parse` total on a 512-byte block and a one-entry array. Two of them replace a function with
-  what its own harness proves of it, so the proofs need Kani's `-Z stubbing`
-
-The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
-kani-verifier --version 0.68.0`, then `cargo kani setup`. The setup step downloads a model
-checker, so it needs network access. CI uses version 0.68.0, and another version may verify
-differently.
+  what its own harness proves of it, which needs Kani's stubbing feature, and the manifest's
+  `[package.metadata.kani]` table turns that on
 
 Where a domain is small enough to count, the tests count it: every single-byte corruption of a real
-header block and of a small table. Run the proofs with `cargo kani -Z stubbing`. Applying a patch with `patch -p3`
-from the crate root makes its harness fail at its own assertion.
+header block and of a small table. The commands that run the proofs, and what a passing run prints,
+are under Running the proofs below.
 
 ## What is on the disk
 
@@ -110,10 +106,66 @@ check here returns an error and never a warning.
 ## Building and testing
 
 ```sh
-cargo test --release     # the exhaustive sweeps take minutes in a debug build
-cargo build --lib --target x86_64-unknown-none   # also aarch64-unknown-none-softfloat, riscv64imac-unknown-none-elf
-cargo kani -Z stubbing
+cargo build
+cargo test            # every host test; the manifest compiles this package's tests optimized in dev
+cargo test --release  # the exhaustive corruption sweeps, in a release build
+rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target riscv64imac-unknown-none-elf
+cargo build --lib --target x86_64-unknown-none
 ```
+
+Run `rustup target add` once, before the first bare-metal build. Those three are the targets
+`ci.yml` builds, and no test target needs a feature.
+
+The fuzz target needs cargo-fuzz and a nightly toolchain, and [fuzz/README.md](fuzz/README.md) says
+more about it:
+
+```sh
+cargo install --locked cargo-fuzz
+cargo +nightly fuzz build
+mkdir -p "${TMPDIR:-/tmp}/work"
+cargo +nightly fuzz run globally_unique_id_partition_table "${TMPDIR:-/tmp}/work" fuzz/seeds/globally_unique_id_partition_table
+```
+
+libFuzzer writes what it finds into its first corpus directory, so the writable one comes first and
+the committed seeds second.
+
+### Running the proofs
+
+Install Kani first, which `rustup` does not carry: `cargo install --locked kani-verifier --version
+0.68.0`, then `cargo kani setup`. The setup step downloads a model checker, so it needs network
+access. CI uses 0.68.0, and another version may verify differently.
+
+A full `cargo kani` run takes 5 minutes 26 seconds in the crate's `proofs` CI run on a
+GitHub-hosted x86_64 runner, and it peaks at 1686 MiB on an x86_64 Linux host. One harness runs on
+its own, with the full path, because `--exact` refuses a bare name:
+`cargo kani --harness verification::the_entry_array_check_is_total --exact`. `src/verification.rs`
+holds 17 harnesses, each with a patch in `falsifications/`.
+
+A passing run prints lines that look alarming and mean nothing: `use of an unstable feature`,
+`Found the following unsupported constructs`, `aborting path on assume(false)`, checks described as
+unreachable code, and the future-compatibility warnings Kani's toolchain raises. The answer is the
+last line: `Complete - 17 successfully verified harnesses, 0 failures, 17 total.`
+
+### Running one falsification patch
+
+```sh
+patch -p1 --no-backup-if-mismatch < falsifications/verification.overlap_is_exactly_sharing_a_block.patch
+cargo kani --harness verification::overlap_is_exactly_sharing_a_block --exact   # prints VERIFICATION:- FAILED
+git checkout -- src
+```
+
+That patch weakens `Entry::overlaps` so that a partition meeting the next one in a single block
+reads as disjoint, and the harness then fails its own `assert_eq!(a.overlaps(&b), shared)`. The run
+prints `VERIFICATION:- FAILED` at that harness and ends with
+`Complete - 0 successfully verified harnesses, 1 failures, 1 total.`
+
+A patch is recorded rather than typed. Each hunk's `Region:` line, in the prose head before the
+diff, names the item the weakening lives in and the SHA-256 digest of the text it replaces. The
+check holds the hunk to that text rather than to a line number, so it accepts a hunk that moved
+whole and refuses one whose text changed. The template's `falsify.py --record
+<module>::<harness>` writes a patch, and the `patch -p1` line above replays one.
 
 ## Regenerating the fixtures
 
@@ -142,6 +194,9 @@ dd if=apple64.img of=apple-64m.head bs=512 count=34
 dd if=apple64.img of=apple-64m.tail bs=512 skip=131039 count=33
 ```
 
+The third partition's label, `cricker data`, is arbitrary: it names a disk labeled before a
+rename, and it stays because the type GUID and not the label identifies the partition.
+
 ## BUGS
 
 - A header that declares more than 92 bytes is re-emitted as 92 by `write_primary_header`.
@@ -153,7 +208,14 @@ dd if=apple64.img of=apple-64m.tail bs=512 skip=131039 count=33
 
 ## Minimum Rust version
 
-Rust 1.89 (the `uuid` dependency requires it).
+Rust 1.89 (the `uuid` dependency requires it). To check it:
+
+```sh
+rustup toolchain install 1.89 --profile minimal
+rustup target add --toolchain 1.89 x86_64-unknown-none
+cargo +1.89 test
+cargo +1.89 build --lib --target x86_64-unknown-none
+```
 
 ## License
 
