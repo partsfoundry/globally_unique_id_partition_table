@@ -401,7 +401,7 @@ fn any_crc(_bytes: &[u8]) -> u32 {
 /// panicking, and what it accepts is exactly one entry of [`entry::ENTRY_BYTES`].
 ///
 /// The first of three harnesses that make `parse` total on a 512-byte block and a one-entry
-/// array, the bounded proof the review package asks for before the first tag. `parse` is
+/// array, the bounded shape `parse` is proven total on. `parse` is
 /// `Header::decode`, total by `the_header_checks_before_the_crc_are_total`,
 /// `the_header_crc_in_pieces_is_the_crc_of_the_whole` and `the_header_fields_partition_the_block`;
 /// then a comparison; then `PartitionTable::checked`,

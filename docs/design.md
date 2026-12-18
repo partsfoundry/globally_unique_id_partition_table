@@ -144,10 +144,11 @@ sweeps.
 
 `src/verification.rs` holds 17 Kani harnesses, and each one has a falsification patch in
 `falsifications/` named `<module>.<harness>.patch` that the template's falsify helper replays. The
-[README](../README.md) names the install steps, the measured length of a full run, the one-harness
-form and how to run and revert one patch.
+[README](../README.md) names the install steps, the tested Kani version and where the harnesses
+live.
 
-Four of the 17 are complete over their whole domain rather than bounded:
+Among the harnesses complete over their whole domain rather than bounded are
+`a_headers_fields_survive_the_round_trip` (every value of all nine header fields),
 `an_entry_survives_the_round_trip` (all 2^1024 entries), `a_guid_survives_the_on_disk_layout` (all
 2^128 on-disk identifiers), `the_header_fields_partition_the_block` (every 512-byte block, with no
 two fields sharing a byte) and `overlap_is_exactly_sharing_a_block`. The last one is pure integer
@@ -172,9 +173,10 @@ would fail on every real disk.
 
 The first attempt at the header round trip went through `encode_into` and `decode`, so the formula
 carried two 92-byte CRCs over symbolic bytes, and it ran 274 seconds without finishing. The
-measured reason shows in the two CRC harnesses: two table CRCs over the same 8 bytes cost the
-solver roughly five times what one table CRC and one bitwise CRC cost. A table lookup on a symbolic
-index is a 256-way multiplexer, and there is one per byte from the first symbolic byte onward.
+measured reason shows in the two CRC harnesses: one table CRC plus one bitwise CRC over 8 symbolic
+bytes takes 20 seconds, and two table CRCs over the same 8 bytes takes 33 seconds. So a table CRC
+costs the solver roughly five times what a bitwise one costs. A table lookup on a symbolic index
+is a 256-way multiplexer, and there is one per byte from the first symbolic byte onward.
 
 So `Header` grew a `decode_fields`/`encode_fields` pair, and the round trip runs as two halves.
 They compose for a reason a reader can check in three lines of source. Everything `encode_into`
@@ -200,8 +202,7 @@ cannot recover from. Three harnesses split the work along the layering:
 `the_table_checks_are_total_on_one_entry` and `the_partition_checks_are_total_on_one_entry` only
 have to quantify over what gets past it. Together with the two `Header::decode` stages and
 `the_header_fields_partition_the_block`, they make `parse` total on a 512-byte block with a
-one-entry array, which is the bounded shape the review of this crate asked for before its first
-tag.
+one-entry array, which is the bounded shape `parse` is proven total on.
 
 Two of the three use Kani stubs. The model checker cannot see through the moved header that the
 entry count is one, and with the real checks it unrolls the partition loops to the bound, which
