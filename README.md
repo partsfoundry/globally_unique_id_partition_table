@@ -157,7 +157,7 @@ reads as disjoint, and the run ends `VERIFICATION:- FAILED` at the harness's own
 `assert_eq!(a.overlaps(&b), shared)`.
 
 A patch is recorded rather than typed. Each hunk's `Region:` line, in the prose head before the
-diff, names the item the weakening lives in and the SHA-256 digest of the text it replaces; the
+diff, names the item the weakening lives in and the SHA-256 digest of the text it replaces. The
 check holds the hunk to that text rather than to a line number, so it accepts a hunk that moved
 whole and refuses one whose text changed. The template's `falsify.py --record
 <module>::<harness>` writes a patch, and the `patch -p1` line above replays one.
