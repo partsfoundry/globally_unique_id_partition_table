@@ -12,7 +12,8 @@ UEFI disk format and have nothing to do with language models. `no_std`, no alloc
 no I/O of any kind. Every function takes bytes the caller already read and returns bytes the caller
 is about to place, so the tests run on the host against disks that real tools made. Its
 dependencies are `uuid` (default features off) and `master_boot_record`, which writes and checks the
-protective master boot record (MBR).
+protective master boot record (MBR). The reasons behind the design, the arithmetic that is easy to
+get wrong and what the crate deliberately leaves out are in [docs/design.md](docs/design.md).
 
 ## The contract
 
