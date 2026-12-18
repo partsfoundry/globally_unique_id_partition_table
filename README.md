@@ -124,8 +124,12 @@ more about it:
 ```sh
 cargo install --locked cargo-fuzz
 cargo +nightly fuzz build
-cargo +nightly fuzz run globally_unique_id_partition_table fuzz/seeds/globally_unique_id_partition_table
+mkdir -p "${TMPDIR:-/tmp}/work"
+cargo +nightly fuzz run globally_unique_id_partition_table "${TMPDIR:-/tmp}/work" fuzz/seeds/globally_unique_id_partition_table
 ```
+
+libFuzzer writes what it finds into its first corpus directory, so the writable one comes first and
+the committed seeds second.
 
 ### Running the proofs
 
@@ -148,13 +152,14 @@ last line: `Complete - 17 successfully verified harnesses, 0 failures, 17 total.
 
 ```sh
 patch -p1 --no-backup-if-mismatch < falsifications/verification.overlap_is_exactly_sharing_a_block.patch
-cargo kani --harness verification::overlap_is_exactly_sharing_a_block --exact   # ends VERIFICATION:- FAILED
+cargo kani --harness verification::overlap_is_exactly_sharing_a_block --exact   # prints VERIFICATION:- FAILED
 git checkout -- src
 ```
 
 That patch weakens `Entry::overlaps` so that a partition meeting the next one in a single block
-reads as disjoint, and the run ends `VERIFICATION:- FAILED` at the harness's own
-`assert_eq!(a.overlaps(&b), shared)`.
+reads as disjoint, and the harness then fails its own `assert_eq!(a.overlaps(&b), shared)`. The run
+prints `VERIFICATION:- FAILED` at that harness and ends with
+`Complete - 0 successfully verified harnesses, 1 failures, 1 total.`
 
 A patch is recorded rather than typed. Each hunk's `Region:` line, in the prose head before the
 diff, names the item the weakening lives in and the SHA-256 digest of the text it replaces. The
@@ -207,6 +212,7 @@ Rust 1.89 (the `uuid` dependency requires it). To check it:
 
 ```sh
 rustup toolchain install 1.89 --profile minimal
+rustup target add --toolchain 1.89 x86_64-unknown-none
 cargo +1.89 test
 cargo +1.89 build --lib --target x86_64-unknown-none
 ```
