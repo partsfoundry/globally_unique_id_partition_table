@@ -2,11 +2,11 @@
 //!
 //! The input is a disk prefix: `data[0..512]` is LBA 0, the protective MBR; `data[512..1024]` is
 //! LBA 1, the primary header (its length is the block size, hence 512); `data[1024..]` is the entry
-//! array. So the real `sgdisk` and Disk Utility disks in
-//! `tests/fixtures/*.head` seed it directly. The
-//! crate's Kani harnesses and mutation tests explore one field at a time; this reaches tables whose
-//! `entry_size_bytes`, `entry_count`, `entry_array_logical_block_address`, `first_usable_logical_block_address` and `alternate_logical_block_address` are
-//! hostile together and survive the CRC.
+//! array. So the real `sgdisk` and Disk Utility disks in `tests/fixtures/*.head` seed it directly.
+//! The mutation tests flip one byte of a valid table at a time; the Kani harnesses cover whole
+//! domains and the bounded `parse` shape. This target reaches tables whose `entry_size_bytes`,
+//! `entry_count`, `entry_array_logical_block_address`, `first_usable_logical_block_address` and
+//! `alternate_logical_block_address` are hostile together and survive the CRC.
 
 #![no_main]
 
