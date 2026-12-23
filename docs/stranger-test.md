@@ -24,4 +24,43 @@ What a run is:
    paragraph. The report sits in its own folder because the prose gates read `docs/*.md`, and a
    report kept unchanged is not written to pass them.
 
-Last run: none
+Last run: 2026-12-23
+
+Result of that run: the stranger built the crate, passed its tests, ran all 17 Kani proofs and
+turned all 17 falsification patches red, after installing a Rust toolchain and a C toolchain that
+the README does not name. It reported 18 findings: statements the README or its linked
+documents get wrong or overstate, and gaps in the instructions on a clean Ubuntu host. The report is
+[docs/stranger-test-runs/2026-12-23.md](stranger-test-runs/2026-12-23.md). Findings with their own
+issues are [#12](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/12)
+(finding 1, the fixture recipe's `bs=1m`),
+[#13](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/13) (finding 2, the
+`parse` totality claim),
+[#14](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/14) (finding 3, the
+512-byte block statement in `docs/design.md` and `src/span.rs`),
+[#15](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/15) (finding 4, the
+release test comment and ignored sweep),
+[#16](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/16) (finding 5, no
+Rust install step),
+[#17](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/17) (finding 6, no C
+toolchain prerequisite),
+[#18](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/18) (finding 7, no
+dependency line or unpublished note),
+[#19](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/19) (finding 8, the
+failing `cargo add`),
+[#20](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/20) (finding 11, the
+revert command),
+[#21](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/21) (finding 13, the
+example use on a disk),
+[#22](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/22) (finding 14, the
+hidden doc-test line) and
+[#23](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/23) (finding 17, the
+unbounded fuzz run and nightly install). Pull request #10 fixes the README or `fuzz/README.md` part of
+findings 1, 2 and 4 to 17; findings 9, 10 and 16 have no other record. The parts
+of small findings not fixed here sit on
+[Cleanup: small findings](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/24):
+finding 12's `docs/design.md` link
+([comment](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/24#issuecomment-8003307844)),
+finding 15's source references
+([comment](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/24#issuecomment-8003308474))
+and finding 18's Miri command
+([comment](https://github.com/partsfoundry/globally_unique_id_partition_table/issues/24#issuecomment-8003309208)).
