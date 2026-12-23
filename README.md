@@ -65,6 +65,16 @@ for (index, partition) in table.partitions() {
 # Ok::<(), globally_unique_id_partition_table::Error>(())
 ```
 
+The line that begins `# Ok` is a rustdoc doc-test line: rustdoc hides it in the rendered page and
+uses it to compile the example. To copy the block into a program, put it in a `main` that returns
+`Result<(), globally_unique_id_partition_table::Error>` and delete the `# ` that begins that line.
+
+After `parse`, a caller runs the three checks the contract names: `check_disk_size` against the
+device, `check_backup` against the last block, and `check_protective_master_boot_record` against
+block 0. To find the array on a disk whose array is not at block 2, call `Header::decode` on block 1
+before `parse` and read `entry_array_logical_block_address`. `PartitionTable::create` builds a
+table, and its documentation comment in `src/table.rs` has a complete example of the write functions.
+
 ## What is proven
 
 Seventeen Kani harnesses, in `src/verification.rs`, each with a falsification patch in
@@ -81,9 +91,13 @@ Seventeen Kani harnesses, in `src/verification.rs`, each with a falsification pa
 - `a_span_always_contains_what_was_asked_for` and `a_name_always_decodes_into_its_documented_buffer`
 - `the_entry_array_check_is_total`, `the_table_checks_are_total_on_one_entry` and
   `the_partition_checks_are_total_on_one_entry`, which with the two `Header::decode` stages make
-  `parse` total on a 512-byte block and a one-entry array. Two of them replace a function with
-  what its own harness proves of it, which needs Kani's stubbing feature, and the manifest's
-  `[package.metadata.kani]` table turns that on
+  `parse` total on a 512-byte block and a one-entry array. The CRC harnesses bound their inputs:
+  `crc32_matches_its_bitwise_definition` covers 8-byte inputs and
+  `the_header_crc_in_pieces_is_the_crc_of_the_whole` covers 2-byte inputs cut into pieces, while
+  `crc32` runs over any length and `Header::decode` covers 92 to 512 bytes. The totality argument
+  for those longer inputs rests on inspection rather than on Kani. Two of the three harnesses
+  replace a function with a stand-in that returns any answer the real one can give, which needs
+  Kani's stubbing feature, and the manifest's `[package.metadata.kani]` table turns that on
 
 Where a domain is small enough to count, the tests count it: every single-byte corruption of a real
 header block and of a small table. The commands that run the proofs, and what a passing run prints,
@@ -105,10 +119,13 @@ check here returns an error and never a warning.
 
 ## Building and testing
 
+Install Rust with `rustup` from <https://rustup.rs>. The host tests also need a C toolchain and
+linker; on Debian and Ubuntu, `apt-get install build-essential` provides them.
+
 ```sh
 cargo build
 cargo test            # every host test; the manifest compiles this package's tests optimized in dev
-cargo test --release  # the exhaustive corruption sweeps, in a release build
+cargo test --release  # the same host tests in a release build
 rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
 cargo build --lib --target aarch64-unknown-none-softfloat
 cargo build --lib --target riscv64imac-unknown-none-elf
@@ -118,18 +135,44 @@ cargo build --lib --target x86_64-unknown-none
 Run `rustup target add` once, before the first bare-metal build. Those three are the targets
 `ci.yml` builds, and no test target needs a feature.
 
+`cargo test` runs the three live corruption sweeps in every profile. One sweep,
+`every_single_byte_corruption_of_the_entry_array_is_caught`, carries `#[ignore]`; run it with
+`cargo test --release -- --ignored`, which took 188 seconds on an 80-core Linux host.
+
+### Depending on the crate
+
+The crate stays unpublished (`publish = false`), and neither crates.io nor docs.rs carries it. Its
+`master_boot_record` dependency also comes from GitHub, so a consumer needs network access to
+GitHub. The repository holds two packages, `fuzz` and `globally_unique_id_partition_table`, so
+name the package when adding it:
+
+```sh
+cargo add --git https://github.com/partsfoundry/globally_unique_id_partition_table globally_unique_id_partition_table
+```
+
+Or write the dependency directly:
+
+```toml
+[dependencies]
+globally_unique_id_partition_table = { git = "https://github.com/partsfoundry/globally_unique_id_partition_table" }
+```
+
+`cargo doc --no-deps` builds the crate's API documentation.
+
 The fuzz target needs cargo-fuzz and a nightly toolchain, and [fuzz/README.md](fuzz/README.md) says
 more about it:
 
 ```sh
+rustup toolchain install nightly --profile minimal
 cargo install --locked cargo-fuzz
 cargo +nightly fuzz build
 mkdir -p "${TMPDIR:-/tmp}/work"
-cargo +nightly fuzz run globally_unique_id_partition_table "${TMPDIR:-/tmp}/work" fuzz/seeds/globally_unique_id_partition_table
+cargo +nightly fuzz run globally_unique_id_partition_table "${TMPDIR:-/tmp}/work" fuzz/seeds/globally_unique_id_partition_table -- -max_total_time=300
 ```
 
 libFuzzer writes what it finds into its first corpus directory, so the writable one comes first and
-the committed seeds second.
+the committed seeds second. `-max_total_time=300` stops the run after five minutes, as the weekly
+workflow does.
 
 ### Running the proofs
 
@@ -138,8 +181,10 @@ Install Kani first, which `rustup` does not carry: `cargo install --locked kani-
 access. CI uses 0.68.0, and another version may verify differently.
 
 A full `cargo kani` run takes 5 minutes 26 seconds in the crate's `proofs` CI run on a
-GitHub-hosted x86_64 runner, and it peaks at 1686 MiB on an x86_64 Linux host. One harness runs on
-its own, with the full path, because `--exact` refuses a bare name:
+GitHub-hosted x86_64 runner. On an 80-core x86_64 Linux host it took 616 seconds, with
+`a_name_always_decodes_into_its_documented_buffer` alone taking 164 seconds; expect the CI figure
+to be about half the time on a developer host. It peaks at 1686 MiB on an x86_64 Linux host. One
+harness runs on its own, with the full path, because `--exact` refuses a bare name:
 `cargo kani --harness verification::the_entry_array_check_is_total --exact`. `src/verification.rs`
 holds 17 harnesses, each with a patch in `falsifications/`.
 
@@ -153,7 +198,7 @@ last line: `Complete - 17 successfully verified harnesses, 0 failures, 17 total.
 ```sh
 patch -p1 --no-backup-if-mismatch < falsifications/verification.overlap_is_exactly_sharing_a_block.patch
 cargo kani --harness verification::overlap_is_exactly_sharing_a_block --exact   # prints VERIFICATION:- FAILED
-git checkout -- src
+patch -R -p1 --no-backup-if-mismatch < falsifications/verification.overlap_is_exactly_sharing_a_block.patch
 ```
 
 That patch weakens `Entry::overlaps` so that a partition meeting the next one in a single block
@@ -161,11 +206,20 @@ reads as disjoint, and the harness then fails its own `assert_eq!(a.overlaps(&b)
 prints `VERIFICATION:- FAILED` at that harness and ends with
 `Complete - 0 successfully verified harnesses, 1 failures, 1 total.`
 
+Kani prints a placeholder message at the failed assertion, `This is a placeholder message; Kani
+doesn't support message formatted at runtime`, pointing into `core/src/panicking.rs`. The run shows
+it twice: once for `assert_eq!(a.overlaps(&b), shared)` and once for the symmetry assertion after
+it. The reverse `patch -R -p1` line restores only the files that patch touched, so unrelated edits
+under `src` survive; `git checkout -- src` would discard them.
+
 A patch is recorded rather than typed. Each hunk's `Region:` line, in the prose head before the
 diff, names the item the weakening lives in and the SHA-256 digest of the text it replaces. The
 check holds the hunk to that text rather than to a line number, so it accepts a hunk that moved
-whole and refuses one whose text changed. The template's `falsify.py --record
-<module>::<harness>` writes a patch, and the `patch -p1` line above replays one.
+whole and refuses one whose text changed. The shared scaffold,
+[partsfoundry/crate-workflows](https://github.com/partsfoundry/crate-workflows), holds the Python
+script `falsify.py` in its `helpers` folder. Run that script from this crate's root, by its path in
+a checkout of that repository: `falsify.py --record <module>::<harness>` writes a patch, and the
+`patch -p1` line above replays one.
 
 ## Regenerating the fixtures
 
@@ -174,7 +228,7 @@ Each fixture in `tests/fixtures/` is the first 34 and last 33 blocks of a 64 MiB
 
 ```sh
 # sgdisk (gptfdisk)
-dd if=/dev/zero of=gpt64.img bs=1m count=64
+dd if=/dev/zero of=gpt64.img bs=1M count=64
 sgdisk -n 1:2048:+4M  -t 1:EF00 -c 1:"EFI system"   gpt64.img
 sgdisk -n 2:0:+10M    -t 2:8300 -c 2:"linux root"   gpt64.img
 sgdisk -n 3:0:0 -t 3:EC5CC08B-D749-4434-AC38-A274C50385BA -c 3:"cricker data" gpt64.img
@@ -194,8 +248,11 @@ dd if=apple64.img of=apple-64m.head bs=512 count=34
 dd if=apple64.img of=apple-64m.tail bs=512 skip=131039 count=33
 ```
 
-The third partition's label, `cricker data`, is arbitrary: it names a disk labeled before a
-rename, and it stays because the type GUID and not the label identifies the partition.
+On Debian and Ubuntu, the `gdisk` package provides `sgdisk`. Some Linux versions of `dd` reject
+`bs=1m`, so the sgdisk block uses `bs=1M`; the macOS block keeps `bs=1m`.
+
+The third partition's label, `cricker data`, is arbitrary; it stays because the type GUID and not
+the label identifies the partition.
 
 ## BUGS
 
