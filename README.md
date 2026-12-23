@@ -66,14 +66,14 @@ for (index, partition) in table.partitions() {
 ```
 
 The line that begins `# Ok` is a rustdoc doc-test line: rustdoc hides it in the rendered page and
-uses it to compile the example, so a program copying the block needs a `main` that returns
-`Result`.
+uses it to compile the example. To copy the block into a program, put it in a `main` that returns
+`Result<(), globally_unique_id_partition_table::Error>` and delete the `# ` that begins that line.
 
 After `parse`, a caller runs the three checks the contract names: `check_disk_size` against the
 device, `check_backup` against the last block, and `check_protective_master_boot_record` against
-block 0. Read `entry_array_logical_block_address` from the header to find the array on a disk whose
-array is not at block 2. `PartitionTable::create` builds a table, and its documentation comment in
-`src/table.rs` has a complete example of the write functions.
+block 0. To find the array on a disk whose array is not at block 2, call `Header::decode` on block 1
+before `parse` and read `entry_array_logical_block_address`. `PartitionTable::create` builds a
+table, and its documentation comment in `src/table.rs` has a complete example of the write functions.
 
 ## What is proven
 
@@ -248,8 +248,8 @@ dd if=apple64.img of=apple-64m.head bs=512 count=34
 dd if=apple64.img of=apple-64m.tail bs=512 skip=131039 count=33
 ```
 
-On Debian and Ubuntu, the `gdisk` package provides `sgdisk`. The `dd` there rejects `bs=1m`,
-so the sgdisk block uses `bs=1M`; the macOS block keeps `bs=1m`.
+Some Linux versions of `dd` reject `bs=1m`, so the sgdisk block uses `bs=1M`; the macOS block
+keeps `bs=1m`.
 
 The third partition's label, `cricker data`, is arbitrary; it stays because the type GUID and not
 the label identifies the partition.
