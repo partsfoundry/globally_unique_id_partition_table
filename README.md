@@ -248,8 +248,8 @@ dd if=apple64.img of=apple-64m.head bs=512 count=34
 dd if=apple64.img of=apple-64m.tail bs=512 skip=131039 count=33
 ```
 
-Some Linux versions of `dd` reject `bs=1m`, so the sgdisk block uses `bs=1M`; the macOS block
-keeps `bs=1m`.
+On Debian and Ubuntu, the `gdisk` package provides `sgdisk`. Some Linux versions of `dd` reject
+`bs=1m`, so the sgdisk block uses `bs=1M`; the macOS block keeps `bs=1m`.
 
 The third partition's label, `cricker data`, is arbitrary; it stays because the type GUID and not
 the label identifies the partition.
