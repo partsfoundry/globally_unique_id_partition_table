@@ -1,10 +1,11 @@
 //! **Where to read**: a byte range of a disk, restated in the transfer unit a block device
 //! actually moves.
 //!
-//! Still no I/O. A GPT counts 512-byte logical blocks (primary header at LBA 1, entry array at LBA
-//! 2, backup header at the last LBA), and the block service moves one 4096-byte filesystem block
-//! per request (a block device's block size). A wrong offset reads plausible wrong bytes
-//! and the CRC blames a good table, so this is one tested function.
+//! Still no I/O. A GPT counts in the logical blocks of its disk, 512 bytes each on most disks and up
+//! to 4096 (primary header at LBA 1, entry array at LBA 2, backup header at the last LBA), and the
+//! block service moves one 4096-byte filesystem block per request (a block device's block size). A
+//! wrong offset reads plausible wrong bytes and the CRC blames a good table, so this is one tested
+//! function.
 //!
 //! ```
 //! # use globally_unique_id_partition_table::span::Span;
