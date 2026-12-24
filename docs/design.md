@@ -155,7 +155,7 @@ two fields sharing a byte) and `overlap_is_exactly_sharing_a_block`. The last on
 comparison, and it states the property as its definition (the intersection is non-empty) rather
 than as the implementation, so the proof is not the code compared against itself.
 
-### Why the CRC harnesses are bounded at 8 bytes
+### Why the CRC harnesses are bounded at 8 bytes or fewer
 
 CRC-32 is a shift and exclusive or over every bit of the input, so the formula the solver gets
 grows with the byte count. The bound does not buy "CRC-32 is correct for short inputs", which
@@ -204,14 +204,23 @@ have to quantify over what gets past it. Together with the two `Header::decode` 
 `the_header_fields_partition_the_block`, they make `parse` total on a 512-byte block with a
 one-entry array, which is the bounded shape `parse` is proven total on.
 
-Two of the three use Kani stubs. The model checker cannot see through the moved header that the
-entry count is one, and with the real checks it unrolls the partition loops to the bound, which
-does not finish. So each harness replaces a function with a stand-in that returns anything its own
-harness proves the real function can return: `the_entry_array_check_is_total` replaces `crc32`
-with any value at all, `the_table_checks_are_total_on_one_entry` replaces `check_entry_array` and
-`check_partitions` with either answer, and `the_partition_checks_are_total_on_one_entry` runs the
-real code. The manifest's `[package.metadata.kani]` table turns the stubbing feature on, so Kani
-and the falsification replay both run from the crate directory and pass no flag.
+The CRC harnesses bound their inputs: `crc32_matches_its_bitwise_definition` covers 8-byte
+inputs and `the_header_crc_in_pieces_is_the_crc_of_the_whole` covers 2-byte inputs cut into
+pieces (`PIECES_BYTES = 2`), while `crc32` runs over any length and, on that 512-byte block,
+`Header::decode` covers 92 to 512 bytes. The totality argument for those longer inputs rests on
+inspection rather than on Kani. `the_header_checks_before_the_crc_are_total` takes any 92 header
+bytes and leaves the other 420 bytes of the block zero. For a nonzero byte there, the argument rests
+on inspection and on the host tests.
+
+Two of the three totality harnesses use Kani stubs. The model checker cannot see through the
+moved header that the entry count is one, and with the real checks it unrolls the partition loops
+to the bound, which does not finish. So each harness replaces a function with a stand-in that
+returns anything its own harness proves the real function can return:
+`the_entry_array_check_is_total` replaces `crc32` with any value at all,
+`the_table_checks_are_total_on_one_entry` replaces `check_entry_array` and `check_partitions` with
+either answer, and `the_partition_checks_are_total_on_one_entry` runs the real code. The manifest's
+`[package.metadata.kani]` table turns the stubbing feature on, so Kani and the falsification replay
+both run from the crate directory and pass no flag.
 
 ## Why each module exists
 
@@ -235,9 +244,10 @@ comes to believe that two partitions are the same one. A system that mints a pri
 its own partitions keeps it with that system rather than here, and `guid::types::name` answers
 `None` for one it does not know, so a tool prints the raw identifier.
 
-**`span.rs` says where to read.** A GPT counts 512-byte logical blocks, while a block device may
-move one 4096-byte block per request. Reading the primary header then means reading the transfer
-block that holds it and taking the right slice of the buffer, and the 33 blocks of the backup table
+**`span.rs` says where to read.** A GPT counts in the logical blocks of its disk, which this crate
+accepts from 512 to 4096 bytes, while a block device may move one 4096-byte block per request. On a
+disk with 512-byte blocks, for example, reading the primary header means reading the transfer block
+that holds it and taking the right slice of the buffer, and the 33 blocks of the backup table
 straddle a boundary that depends on the disk's size. A wrong offset reads plausible wrong bytes and
 the CRC then blames a good table, so `Span::covering` and `Span::buffer_size_bytes` are one tested
 pair of functions instead of arithmetic repeated at each call site.
