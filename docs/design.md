@@ -208,7 +208,9 @@ The CRC harnesses bound their inputs: `crc32_matches_its_bitwise_definition` cov
 inputs and `the_header_crc_in_pieces_is_the_crc_of_the_whole` covers 2-byte inputs cut into
 pieces (`PIECES_BYTES = 2`), while `crc32` runs over any length and, on that 512-byte block,
 `Header::decode` covers 92 to 512 bytes. The totality argument for those longer inputs rests on
-inspection rather than on Kani.
+inspection rather than on Kani. `the_header_checks_before_the_crc_are_total` takes any 92 header
+bytes and leaves the other 420 bytes of the block zero. For a nonzero byte there, the argument rests
+on inspection and on the host tests.
 
 Two of the three totality harnesses use Kani stubs. The model checker cannot see through the
 moved header that the entry count is one, and with the real checks it unrolls the partition loops
