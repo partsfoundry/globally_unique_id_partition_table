@@ -462,9 +462,9 @@ fn the_protective_mbr_round_trips_and_saturates() {
     master_boot_record::write(&mut block, BLOCKS).unwrap();
     assert_eq!(
         master_boot_record::validate(&block, BLOCKS / 2).err(),
-        Some(Error::MasterBootRecord(
-            MasterBootRecordError::SizeBlocks(BLOCKS as u32 - 1)
-        ))
+        Some(Error::MasterBootRecord(MasterBootRecordError::SizeBlocks(
+            BLOCKS as u32 - 1
+        )))
     );
 
     master_boot_record::write(&mut block, BLOCKS).unwrap();
