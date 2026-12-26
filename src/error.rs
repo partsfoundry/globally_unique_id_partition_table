@@ -111,11 +111,11 @@ pub enum Error {
     },
     /// The backup header disagrees with the primary about something they must agree on.
     Backup(BackupMismatch),
-    /// The protective MBR at LBA 0 is wrong. See [`MasterBootRecordProblem`].
+    /// The protective MBR at LBA 0 is wrong. See [`MasterBootRecordError`].
     ///
     /// Name: ratified 2026-11-20 (#3864).
     #[doc(alias = "MBR")]
-    MasterBootRecord(MasterBootRecordProblem),
+    MasterBootRecord(MasterBootRecordError),
     /// [`PartitionTable::create`](crate::PartitionTable::create) was asked to build a table on a disk with
     /// no room for the tables themselves.
     DiskTooSmall {
@@ -180,10 +180,11 @@ pub enum BackupMismatch {
     EntryArrayLogicalBlockAddress,
 }
 
-/// What is wrong with the protective MBR: [`::master_boot_record::protective::Problem`], under the
-/// name this crate's [`Error::MasterBootRecord`] carries.
+/// What is wrong with the protective MBR:
+/// [`::master_boot_record::protective::ValidateError`], under the name this crate's
+/// [`Error::MasterBootRecord`] carries.
 #[doc(alias = "MBR")]
-pub use ::master_boot_record::protective::Problem as MasterBootRecordProblem;
+pub use ::master_boot_record::protective::ValidateError as MasterBootRecordError;
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -329,7 +330,7 @@ mod tests {
                 second: 1,
             },
             Error::Backup(BackupMismatch::DiskGuid),
-            Error::MasterBootRecord(MasterBootRecordProblem::Signature),
+            Error::MasterBootRecord(MasterBootRecordError::Signature),
             Error::DiskTooSmall {
                 blocks: 1,
                 need: 68,

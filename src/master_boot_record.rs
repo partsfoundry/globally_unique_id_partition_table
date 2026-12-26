@@ -7,7 +7,7 @@
 pub use ::master_boot_record::protective::PROTECTIVE_OPERATING_SYSTEM_TYPE;
 
 #[cfg(doc)]
-use crate::MasterBootRecordProblem;
+use crate::MasterBootRecordError;
 use crate::{Error, is_block_size_ok};
 
 /// Write a protective MBR for a disk of `block_count` blocks into `block`, the disk's first block,
@@ -31,7 +31,7 @@ pub fn write(block: &mut [u8], block_count: u64) -> Result<(), Error> {
 
 /// Check the block at LBA 0 is a protective MBR for a disk of `block_count` blocks. The check is
 /// [`::master_boot_record::protective::validate`]'s, and it refuses a **hybrid MBR**
-/// ([`MasterBootRecordProblem::ExtraRecord`]): two descriptions of one disk, maintained by two
+/// ([`MasterBootRecordError::ExtraRecord`]): two descriptions of one disk, maintained by two
 /// different tools, silently diverging.
 ///
 /// # Errors
