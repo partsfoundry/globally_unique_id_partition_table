@@ -130,10 +130,13 @@ table: not a sample, not a bound.
 
 The crate keeps the last sweep, marked `#[ignore]`, because 4.18 million CRCs over 16 KiB apiece is
 68 gigabytes of polynomial. It ran and it passes; the bit-flip sweep is what the gate runs, and the
-ignored one runs on demand after any change to the CRC or to the array handling. The Miri build
+ignored one runs on demand after any change to the CRC or to the array handling. The Miri run
 skips the three live sweeps: an interpreter runs that polynomial about a thousand times slower than
 silicon, the header sweep alone would take most of a day, and Miri judges memory rules rather than
-CRC completeness, while the clean-fixture tests still walk every path the sweeps walk.
+CRC completeness, while the clean-fixture tests still walk every path the sweeps walk. To run it,
+install the nightly toolchain with its Miri component
+(`rustup toolchain install nightly --profile minimal --component miri`), then run
+`cargo +nightly miri test`.
 
 The 163 seconds the full sweep takes is a measurement worth recording. A byte-at-a-time
 table-driven CRC runs at about 400 megabytes a second on one core, some eight cycles a byte,
