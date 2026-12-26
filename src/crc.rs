@@ -6,7 +6,8 @@
 //! specifies it by reference to "the 32-bit CRC algorithm". Four CRCs guard a GPT: each header's,
 //! over the size it declares (92 bytes in practice), and each copy of the entry array's. [`crc32`]
 //! is table-driven for the exhaustive tests; `crc32_bitwise` keeps the definition, and
-//! `verification::crc32_matches_its_bitwise_definition` proves the two agree up to a bound.
+//! `verification::crc32_matches_its_bitwise_definition` proves the two agree on every 8-byte
+//! input.
 
 /// The reversed CRC-32 polynomial. `0x04C11DB7` with its bits in the other order, which is what a
 /// right-shifting (reflected) implementation uses.
@@ -32,9 +33,9 @@ const TABLE: [u32; 256] = {
 
 /// CRC-32 over `bytes`.
 ///
-/// Table-driven. Equal to `crc32_bitwise` below on every input, which is proved rather than
-/// assumed. (Not a doc link: that function is compiled only under `cfg(test)` and `cfg(kani)`, so
-/// rustdoc cannot see it.)
+/// Table-driven. Equal to `crc32_bitwise` below on every 8-byte input, which
+/// `verification::crc32_matches_its_bitwise_definition` proves. (Not a doc link: that function is
+/// compiled only under `cfg(test)` and `cfg(kani)`, so rustdoc cannot see it.)
 pub fn crc32(bytes: &[u8]) -> u32 {
     !update(!0, bytes)
 }
