@@ -127,11 +127,13 @@ impl Header {
 
     /// The checks [`Header::decode`] makes before the CRC, returning the declared header size.
     ///
-    /// Split out from `decode` for the same reason as [`Header::decode_fields`]: these checks are
-    /// proved total on any symbolic block, and the CRC that follows them is proved separately (its
-    /// piece-wise form equals the whole), because one harness through both would reason about a
-    /// polynomial over symbolic bytes. The size returned is in `92 ..= block.len()`. See
-    /// `verification::the_header_checks_before_the_crc_are_total`.
+    /// Split out from `decode` for the same reason as [`Header::decode_fields`]. A harness proves
+    /// these checks total on a 512-byte block whose first 92 bytes are symbolic and whose other 420
+    /// bytes are zero. A second harness proves the piece-wise CRC equals the whole on a 2-byte
+    /// input cut into three pieces. One harness through both would reason about a polynomial over
+    /// symbolic bytes. The size returned is in `92 ..= block.len()`. See
+    /// `verification::the_header_checks_before_the_crc_are_total` and
+    /// `verification::the_header_crc_in_pieces_is_the_crc_of_the_whole`.
     ///
     /// Name: ratified 2026-11-20.
     pub(crate) fn decode_checks(block: &[u8]) -> Result<usize, Error> {
