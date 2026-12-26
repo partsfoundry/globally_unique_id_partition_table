@@ -2,10 +2,9 @@
 //! actually moves.
 //!
 //! Still no I/O. A GPT counts in the logical blocks of its disk, 512 bytes each on most disks and up
-//! to 4096 (primary header at LBA 1, entry array at LBA 2, backup header at the last LBA), and the
-//! block service moves one 4096-byte filesystem block per request (a block device's block size). A
-//! wrong offset reads plausible wrong bytes and the CRC blames a good table, so this is one tested
-//! function.
+//! to 4096 (primary header at LBA 1, entry array at LBA 2, backup header at the last LBA), and a
+//! block device may move one 4096-byte block per request (its block size). A wrong offset reads
+//! plausible wrong bytes and the CRC blames a good table, so this is one tested function.
 //!
 //! ```
 //! # use globally_unique_id_partition_table::span::Span;
@@ -70,7 +69,7 @@ impl Span {
     /// How many bytes the buffer must hold: `blocks * transfer_size_bytes`. `None` on overflow, and on a
     /// 32-bit host when the answer does not fit a `usize`.
     ///
-    /// Name: provisional, minted 2026-12-09 (UTC) by lane/bytes-quantity-words.
+    /// Name: provisional, minted 2026-12-09 (UTC).
     pub const fn buffer_size_bytes(&self, transfer_size_bytes: u64) -> Option<usize> {
         match self.blocks.checked_mul(transfer_size_bytes) {
             Some(n) if n <= usize::MAX as u64 => Some(n as usize),

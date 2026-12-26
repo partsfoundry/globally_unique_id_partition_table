@@ -279,15 +279,16 @@ fn a_backup_header_restores_the_table_it_was_written_from() {
     assert_eq!(table::primary_from_backup(backup, last), *table.header());
 }
 
-/// **The checks `Header::decode` makes before its CRC are total**, on every 92-byte header in a
-/// 512-byte block: no panic, and a size that the CRC step can slice by.
+/// **The checks `Header::decode` makes before its CRC are total**, on every 512-byte block whose
+/// first 92 bytes are symbolic and whose other 420 bytes are zero: no panic, and a size that the
+/// CRC step can slice by.
 ///
 /// The first of the two stages of `decode`'s totality. The second is
-/// `the_header_crc_in_pieces_is_the_crc_of_the_whole`, and `decode_fields` is total by
-/// `the_header_fields_partition_the_block`. A harness through the CRC as well would reason about a
-/// polynomial over 92 symbolic bytes, which is what the split avoids. The rest of the block is
-/// zero: every field these checks read is in the first 92 bytes, and with the whole block symbolic
-/// the harness took 158 seconds against 28. The host tests refuse a nonzero tail byte.
+/// `the_header_crc_in_pieces_is_the_crc_of_the_whole` (on a 2-byte input cut into pieces), and
+/// `decode_fields` is total by `the_header_fields_partition_the_block`. A harness through the CRC
+/// as well would reason about a polynomial over 92 symbolic bytes, which is what the split avoids.
+/// Every field these checks read is in the first 92 bytes, and with the whole block symbolic the
+/// harness took 158 seconds against 28. The host tests refuse a nonzero tail byte.
 /// Falsification: replayable `falsifications/verification.the_header_checks_before_the_crc_are_total.patch`
 #[kani::proof]
 #[kani::unwind(513)]
@@ -328,10 +329,11 @@ fn the_header_crc_in_pieces_is_the_crc_of_the_whole() {
     }
 }
 
-/// **A span always contains what was asked for**, on every offset and length, at every transfer
-/// size a device in this tree reports and at 3, which divides nothing evenly: it starts at or
-/// before the range, ends at or after it, puts `offset` on the first wanted byte and reads no
-/// spare block. `None` only for a zero length or arithmetic that would leave a `u64`.
+/// **A span always contains what was asked for**, on every offset and length, at transfer sizes
+/// 1, 3, 512 and 4096 (the last two are the block sizes a disk has, and 3 divides nothing
+/// evenly): it starts at or before the range, ends at or after it, puts `offset` on the first
+/// wanted byte and reads no spare block. `None` only for a zero length or arithmetic that would
+/// leave a `u64`.
 ///
 /// Stated in 128-bit arithmetic, which cannot overflow, so the proof is not the code compared with
 /// itself. The transfer size is concrete because a symbolic 64-bit divisor did not finish in
@@ -402,9 +404,10 @@ fn any_crc(_bytes: &[u8]) -> u32 {
 ///
 /// The first of three harnesses that make `parse` total on a 512-byte block and a one-entry
 /// array, the bounded shape `parse` is proven total on. `parse` is
-/// `Header::decode`, total by `the_header_checks_before_the_crc_are_total`,
-/// `the_header_crc_in_pieces_is_the_crc_of_the_whole` and `the_header_fields_partition_the_block`;
-/// then a comparison; then `PartitionTable::checked`,
+/// `Header::decode`, total by `the_header_checks_before_the_crc_are_total` (a 512-byte block with
+/// its first 92 bytes symbolic and the other 420 zero), the CRC piece harness
+/// `the_header_crc_in_pieces_is_the_crc_of_the_whole` (2-byte inputs cut into pieces) and
+/// `the_header_fields_partition_the_block`; then a comparison; then `PartitionTable::checked`,
 /// which begins with this check. Every header whose count and entry size this check refuses stops
 /// here, so `the_table_checks_are_total_on_one_entry` and
 /// `the_partition_checks_are_total_on_one_entry` only have to quantify over the rest. The CRC

@@ -23,7 +23,7 @@ pub const REVISION: u32 = 0x0001_0000;
 /// may declare more, up to its block (the spec reserves room to grow); [`Header::decode`] accepts
 /// that, covers the extra bytes with the CRC and otherwise ignores them.
 ///
-/// Name: ratified 2026-11-20 (#3864).
+/// Name: ratified 2026-11-20.
 pub(crate) const HEADER_BYTES: u32 = 92;
 
 /// Field offsets within the header, in the order UEFI 2.10 Table 5.5 lists them. Written out
@@ -36,11 +36,11 @@ mod at {
     pub(crate) const HEADER_CRC: usize = 16;
     pub const RESERVED: usize = 20;
     pub(crate) const MY_LOGICAL_BLOCK_ADDRESS: usize = 24;
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub const ALTERNATE_LOGICAL_BLOCK_ADDRESS: usize = 32;
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub const FIRST_USABLE_LOGICAL_BLOCK_ADDRESS: usize = 40;
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub const LAST_USABLE_LOGICAL_BLOCK_ADDRESS: usize = 48;
     pub(crate) const DISK_GUID: usize = 56;
     pub(crate) const ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS: usize = 72;
@@ -62,22 +62,22 @@ pub struct Header {
     /// [`crate::PartitionTable`], which is what makes a header that was
     /// copied to the wrong place detectable.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "MyLBA")]
     pub my_logical_block_address: u64,
     /// Where the *other* copy of this header lives.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "AlternateLBA")]
     pub alternate_logical_block_address: u64,
     /// The first block a partition may occupy. Everything below it is table.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "FirstUsableLBA")]
     pub first_usable_logical_block_address: u64,
     /// The last block a partition may occupy, inclusive. Everything above it is backup table.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "LastUsableLBA")]
     pub last_usable_logical_block_address: u64,
     /// Names the disk, not any partition on it.
@@ -85,7 +85,7 @@ pub struct Header {
     pub disk_guid: Uuid,
     /// Where this header's copy of the partition entry array starts.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "PartitionEntryLBA")]
     pub entry_array_logical_block_address: u64,
     /// How many entries the array has room for, used or not. 128 in practice, always.
@@ -94,7 +94,7 @@ pub struct Header {
     /// Bytes per entry. 128 in practice; the spec allows any multiple of 8 that is at least 128, so
     /// that entries can grow.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "SizeOfPartitionEntry")]
     pub entry_size_bytes: u32,
     /// CRC-32 over `entry_count * entry_size_bytes` bytes of the entry array.
@@ -127,13 +127,15 @@ impl Header {
 
     /// The checks [`Header::decode`] makes before the CRC, returning the declared header size.
     ///
-    /// Split out from `decode` for the same reason as [`Header::decode_fields`]: these checks are
-    /// proved total on any symbolic block, and the CRC that follows them is proved separately (its
-    /// piece-wise form equals the whole), because one harness through both would reason about a
-    /// polynomial over symbolic bytes. The size returned is in `92 ..= block.len()`. See
-    /// `verification::the_header_checks_before_the_crc_are_total`.
+    /// Split out from `decode` for the same reason as [`Header::decode_fields`]. A harness proves
+    /// these checks total on a 512-byte block whose first 92 bytes are symbolic and whose other 420
+    /// bytes are zero. A second harness proves the piece-wise CRC equals the whole on a 2-byte
+    /// input cut into three pieces. One harness through both would reason about a polynomial over
+    /// symbolic bytes. The size returned is in `92 ..= block.len()`. See
+    /// `verification::the_header_checks_before_the_crc_are_total` and
+    /// `verification::the_header_crc_in_pieces_is_the_crc_of_the_whole`.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub(crate) fn decode_checks(block: &[u8]) -> Result<usize, Error> {
         if !is_block_size_ok(block.len()) {
             return Err(Error::BlockSize(block.len()));

@@ -130,10 +130,13 @@ table: not a sample, not a bound.
 
 The crate keeps the last sweep, marked `#[ignore]`, because 4.18 million CRCs over 16 KiB apiece is
 68 gigabytes of polynomial. It ran and it passes; the bit-flip sweep is what the gate runs, and the
-ignored one runs on demand after any change to the CRC or to the array handling. The Miri build
+ignored one runs on demand after any change to the CRC or to the array handling. The Miri run
 skips the three live sweeps: an interpreter runs that polynomial about a thousand times slower than
 silicon, the header sweep alone would take most of a day, and Miri judges memory rules rather than
-CRC completeness, while the clean-fixture tests still walk every path the sweeps walk.
+CRC completeness, while the clean-fixture tests still walk every path the sweeps walk. To run it,
+install the nightly toolchain with its Miri component
+(`rustup toolchain install nightly --profile minimal --component miri`), then run
+`cargo +nightly miri test`.
 
 The 163 seconds the full sweep takes is a measurement worth recording. A byte-at-a-time
 table-driven CRC runs at about 400 megabytes a second on one core, some eight cycles a byte,
@@ -143,9 +146,10 @@ sweeps.
 ## Proving what cannot be counted
 
 `src/verification.rs` holds 17 Kani harnesses, and each one has a falsification patch in
-`falsifications/` named `<module>.<harness>.patch` that the template's falsify helper replays. The
-[README](../README.md) names the install steps, the tested Kani version and where the harnesses
-live.
+`falsifications/` named `<module>.<harness>.patch` that the `falsify.py` script in the `helpers`
+folder of [partsfoundry/crate-workflows](https://github.com/partsfoundry/crate-workflows), run
+with `python3`, replays. The [README](../README.md) names the install steps, the tested Kani
+version and where the harnesses live.
 
 Among the harnesses complete over their whole domain rather than bounded are
 `a_headers_fields_survive_the_round_trip` (every value of all nine header fields),

@@ -94,8 +94,11 @@ Seventeen Kani harnesses, in `src/verification.rs`, each with a falsification pa
   `parse` total on a 512-byte block and a one-entry array. The CRC harnesses bound their inputs:
   `crc32_matches_its_bitwise_definition` covers 8-byte inputs and
   `the_header_crc_in_pieces_is_the_crc_of_the_whole` covers 2-byte inputs cut into pieces, while
-  `crc32` runs over any length and `Header::decode` covers 92 to 512 bytes. The totality argument
-  for those longer inputs rests on inspection rather than on Kani. Two of the three harnesses
+  `crc32` runs over any length. On a 512-byte block, `Header::decode` covers 92 to 512 bytes; a
+  larger block, up to the 4096-byte maximum, lets the header reach 4096 bytes. The totality argument
+  for those longer inputs rests on inspection rather than on Kani.
+  `the_header_checks_before_the_crc_are_total` takes the first 92 bytes of the 512-byte block as
+  symbolic and leaves the other 420 bytes zero. Two of the three `parse` harnesses
   replace a function with a stand-in that returns any answer the real one can give, which needs
   Kani's stubbing feature, and the manifest's `[package.metadata.kani]` table turns that on
 
