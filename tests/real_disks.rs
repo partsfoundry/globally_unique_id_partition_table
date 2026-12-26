@@ -9,7 +9,7 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    BackupMismatch, Entry, Error, MasterBootRecordProblem, PartitionTable, entry,
+    BackupMismatch, Entry, Error, MasterBootRecordError, PartitionTable, entry,
 };
 use uuid::Uuid;
 
@@ -434,7 +434,7 @@ fn a_hybrid_mbr_is_refused_by_name() {
     assert_eq!(
         globally_unique_id_partition_table::master_boot_record::validate(&block, BLOCKS),
         Err(Error::MasterBootRecord(
-            MasterBootRecordProblem::ExtraRecord { index: 1 }
+            MasterBootRecordError::ExtraRecord { index: 1 }
         ))
     );
 }
@@ -535,7 +535,7 @@ fn a_typed_record_of_zero_blocks_is_not_a_hybrid() {
     assert_eq!(
         globally_unique_id_partition_table::master_boot_record::validate(&block, BLOCKS),
         Err(Error::MasterBootRecord(
-            MasterBootRecordProblem::ExtraRecord { index: 1 }
+            MasterBootRecordError::ExtraRecord { index: 1 }
         ))
     );
 }
@@ -555,7 +555,7 @@ fn a_table_debug_prints_a_summary_and_every_refusal_is_an_error() {
         "the backup header disagrees about the disk GUID"
     );
     assert_eq!(
-        Error::MasterBootRecord(MasterBootRecordProblem::ExtraRecord { index: 1 }).to_string(),
+        Error::MasterBootRecord(MasterBootRecordError::ExtraRecord { index: 1 }).to_string(),
         "the protective MBR is wrong: record 1 is a second partition: a hybrid MBR"
     );
 }

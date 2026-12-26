@@ -7,7 +7,7 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, Error, Header, MasterBootRecordProblem,
+    DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, Error, Header, MasterBootRecordError,
     PartitionTable, entry, is_block_size_ok, master_boot_record, testing,
 };
 use uuid::Uuid;
@@ -462,16 +462,16 @@ fn the_protective_mbr_round_trips_and_saturates() {
     master_boot_record::write(&mut block, BLOCKS).unwrap();
     assert_eq!(
         master_boot_record::validate(&block, BLOCKS / 2).err(),
-        Some(Error::MasterBootRecord(
-            MasterBootRecordProblem::SizeBlocks(BLOCKS as u32 - 1)
-        ))
+        Some(Error::MasterBootRecord(MasterBootRecordError::SizeBlocks(
+            BLOCKS as u32 - 1
+        )))
     );
 
     master_boot_record::write(&mut block, BLOCKS).unwrap();
     block[510] = 0;
     assert_eq!(
         master_boot_record::validate(&block, BLOCKS).err(),
-        Some(Error::MasterBootRecord(MasterBootRecordProblem::Signature))
+        Some(Error::MasterBootRecord(MasterBootRecordError::Signature))
     );
 
     master_boot_record::write(&mut block, BLOCKS).unwrap();
@@ -479,7 +479,7 @@ fn the_protective_mbr_round_trips_and_saturates() {
     assert_eq!(
         master_boot_record::validate(&block, BLOCKS).err(),
         Some(Error::MasterBootRecord(
-            MasterBootRecordProblem::NoProtectiveRecord
+            MasterBootRecordError::NoProtectiveRecord
         ))
     );
 
@@ -488,7 +488,7 @@ fn the_protective_mbr_round_trips_and_saturates() {
     assert_eq!(
         master_boot_record::validate(&block, BLOCKS).err(),
         Some(Error::MasterBootRecord(
-            MasterBootRecordProblem::StartLogicalBlockAddress(2)
+            MasterBootRecordError::StartLogicalBlockAddress(2)
         ))
     );
 }

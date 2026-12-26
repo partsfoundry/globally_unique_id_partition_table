@@ -113,7 +113,7 @@ agrees with gptfdisk".
 A hybrid MBR puts real partition records beside the protective one, so that a GPT-unaware system can
 boot from them. The format's worst failure mode comes along with it: one disk described twice, by
 two tools that will not agree for long. `master_boot_record::validate` returns
-`MasterBootRecordProblem::ExtraRecord`, so a message can say what it found rather than "invalid
+`MasterBootRecordError::ExtraRecord`, so a message can say what it found rather than "invalid
 MBR". Relaxing this is a decision a later release can make with the error already named.
 
 ## Counting what can be counted
