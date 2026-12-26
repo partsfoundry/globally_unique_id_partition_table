@@ -328,10 +328,11 @@ fn the_header_crc_in_pieces_is_the_crc_of_the_whole() {
     }
 }
 
-/// **A span always contains what was asked for**, on every offset and length, at every transfer
-/// size a device in this tree reports and at 3, which divides nothing evenly: it starts at or
-/// before the range, ends at or after it, puts `offset` on the first wanted byte and reads no
-/// spare block. `None` only for a zero length or arithmetic that would leave a `u64`.
+/// **A span always contains what was asked for**, on every offset and length, at transfer sizes
+/// 1, 3, 512 and 4096 (the last two are the block sizes a disk has, and 3 divides nothing
+/// evenly): it starts at or before the range, ends at or after it, puts `offset` on the first
+/// wanted byte and reads no spare block. `None` only for a zero length or arithmetic that would
+/// leave a `u64`.
 ///
 /// Stated in 128-bit arithmetic, which cannot overflow, so the proof is not the code compared with
 /// itself. The transfer size is concrete because a symbolic 64-bit divisor did not finish in

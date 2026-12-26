@@ -18,11 +18,11 @@
 //! version or a variant, and it adds only the on-disk byte order ([`guid::from_disk`] and
 //! [`guid::to_disk`]).
 
-//! Name: ratified 2026-12-03 (calef). "GUID partition table" and "globally unique ID" are both
+//! Name: ratified 2026-12-03. "GUID partition table" and "globally unique ID" are both
 //! spoken, so the name expands all the way, with `id` spelled `id`. Refused `gpt` and
-//! `guid_partition_table`. Known cost: datasheets, error messages and this kernel's own output say
-//! `gpt`, so grepping the printed word will not find this identifier. UEFI's own vocabulary (`GPT`,
-//! the GPT header) keeps its spelling.
+//! `guid_partition_table`. Known cost: datasheets and error messages say `gpt`, so grepping the
+//! printed word will not find this identifier. UEFI's own vocabulary (`GPT`, the GPT header) keeps
+//! its spelling.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -45,20 +45,20 @@ use uuid::Uuid;
 
 /// The smallest logical block a GPT disk can have, and what almost every disk reports.
 ///
-/// Name: ratified 2026-11-20 (#3864).
+/// Name: ratified 2026-11-20.
 pub const MINIMUM_BLOCK_BYTES: usize = 512;
 
 /// The largest logical block this crate handles. 4096 is what a native-4K drive reports, and the
 /// header still occupies exactly one block, so the only thing that changes is the LBA arithmetic.
 ///
-/// Name: ratified 2026-11-20 (#3864).
+/// Name: ratified 2026-11-20.
 pub const MAXIMUM_BLOCK_BYTES: usize = 4096;
 
 /// The primary header always lives at LBA 1, immediately after the protective master boot record
 /// (MBR). Not a convention: the spec fixes it, because it is the one address a reader can know
 /// before it has read anything.
 ///
-/// Name: ratified 2026-11-20 (#3864).
+/// Name: ratified 2026-11-20.
 pub const PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS: u64 = 1;
 
 /// Entries in a table written by [`PartitionTable::create`] with a
@@ -89,7 +89,7 @@ pub const fn is_block_size_ok(len: usize) -> bool {
 /// The record and its check are [`::master_boot_record::protective`]'s; this module fits them to a
 /// block of any accepted size.
 ///
-/// Name: ratified 2026-11-20 (#3864).
+/// Name: ratified 2026-11-20.
 #[doc(alias = "MBR")]
 pub mod master_boot_record;
 

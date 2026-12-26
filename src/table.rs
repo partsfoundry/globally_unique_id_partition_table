@@ -1,7 +1,7 @@
 //! **A parsed and checked GUID partition table**: the header and entry array a caller supplies,
 //! checked against each other and against the backup before anything is trusted.
 //!
-//! Name: ratified 2026-11-20 (#3864).
+//! Name: ratified 2026-11-20.
 
 use super::*;
 
@@ -10,7 +10,7 @@ use super::*;
 /// Borrows the entry array rather than copying it: 16 KiB is too much to move around a kernel, and
 /// the caller already has the bytes.
 ///
-/// Name: ratified 2026-11-20 (#3864).
+/// Name: ratified 2026-11-20.
 #[derive(Clone, Copy)]
 pub struct PartitionTable<'a> {
     header: Header,
@@ -98,7 +98,7 @@ impl<'a> PartitionTable<'a> {
     /// normalization assumes the primary array sits at block 2, which every tool writes and the
     /// specification does not require.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn parse_backup(
         backup_block: &[u8],
         backup_entries: &'a [u8],
@@ -355,7 +355,7 @@ impl<'a> PartitionTable<'a> {
     /// perform, and not a table to accept. [`PartitionTable::parse`] cannot
     /// make this check because it never sees the device.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn check_disk_size(&self, device_blocks: u64) -> Result<(), Error> {
         if self.block_count() == device_blocks {
             Ok(())
@@ -379,7 +379,7 @@ impl<'a> PartitionTable<'a> {
 
     /// The logical block size, taken from the length of the header block.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn block_size_bytes(&self) -> usize {
         self.block_size_bytes
     }
@@ -391,35 +391,35 @@ impl<'a> PartitionTable<'a> {
 
     /// First block a partition may occupy.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn first_usable_logical_block_address(&self) -> u64 {
         self.header.first_usable_logical_block_address
     }
 
     /// Last block a partition may occupy, inclusive.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn last_usable_logical_block_address(&self) -> u64 {
         self.header.last_usable_logical_block_address
     }
 
     /// Where the backup header goes: the last block of the disk.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn backup_header_logical_block_address(&self) -> u64 {
         self.header.alternate_logical_block_address
     }
 
     /// Where the primary entry array goes.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn primary_entry_array_logical_block_address(&self) -> u64 {
         self.header.entry_array_logical_block_address
     }
 
     /// Where the backup entry array goes: immediately below the backup header.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     pub fn backup_entry_array_logical_block_address(&self) -> u64 {
         self.header.alternate_logical_block_address - self.entry_array_blocks()
     }
@@ -445,7 +445,7 @@ impl<'a> PartitionTable<'a> {
 
     /// Entry `index`, used or not. `None` past the end of the array.
     ///
-    /// Name: ratified 2026-11-20 (#3864). `get` is the standard library's word for a checked lookup
+    /// Name: ratified 2026-11-20. `get` is the standard library's word for a checked lookup
     /// by index.
     pub fn get(&self, index: usize) -> Option<Entry> {
         let start = index.checked_mul(self.header.entry_size_bytes as usize)?;
@@ -472,7 +472,7 @@ impl<'a> PartitionTable<'a> {
     /// caller that has only read LBA 1 and the array should not be forced to read another. See
     /// [`crate::master_boot_record`] for what "protective" means and why a hybrid MBR is refused.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn check_protective_master_boot_record(&self, block: &[u8]) -> Result<(), Error> {
         master_boot_record::validate(block, self.block_count())
@@ -480,7 +480,7 @@ impl<'a> PartitionTable<'a> {
 
     /// Write the protective MBR for this disk into `block` (destined for LBA 0).
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn write_protective_master_boot_record(&self, block: &mut [u8]) -> Result<(), Error> {
         master_boot_record::write(block, self.block_count())

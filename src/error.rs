@@ -1,6 +1,6 @@
 //! **Why a table was refused**, and how each refusal reads.
 //!
-//! Name: ratified 2026-11-20 (#3864).
+//! Name: ratified 2026-11-20.
 
 /// Everything this crate refuses, and why.
 ///
@@ -113,7 +113,7 @@ pub enum Error {
     Backup(BackupMismatch),
     /// The protective MBR at LBA 0 is wrong. See [`MasterBootRecordError`].
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     MasterBootRecord(MasterBootRecordError),
     /// [`PartitionTable::create`](crate::PartitionTable::create) was asked to build a table on a disk with
@@ -147,24 +147,24 @@ pub enum Error {
 pub enum BackupMismatch {
     /// The backup does not think it lives where the primary says it does.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "MyLBA")]
     MyLogicalBlockAddress,
     /// The backup does not point back at the primary.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "AlternateLBA")]
     AlternateLogicalBlockAddress,
     /// Different disk GUIDs: these are two different disks' tables.
     DiskGuid,
     /// `FirstUsableLBA` differs.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "FirstUsableLBA")]
     FirstUsableLogicalBlockAddress,
     /// `LastUsableLBA` differs.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "LastUsableLBA")]
     LastUsableLogicalBlockAddress,
     /// `NumberOfPartitionEntries` differs.
@@ -175,7 +175,7 @@ pub enum BackupMismatch {
     EntryArrayCrc,
     /// The backup's array is not immediately below the backup header, where it must be.
     ///
-    /// Name: ratified 2026-11-20 (#3864).
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "PartitionEntryLBA")]
     EntryArrayLogicalBlockAddress,
 }
