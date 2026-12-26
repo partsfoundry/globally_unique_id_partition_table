@@ -143,9 +143,10 @@ sweeps.
 ## Proving what cannot be counted
 
 `src/verification.rs` holds 17 Kani harnesses, and each one has a falsification patch in
-`falsifications/` named `<module>.<harness>.patch` that the template's falsify helper replays. The
-[README](../README.md) names the install steps, the tested Kani version and where the harnesses
-live.
+`falsifications/` named `<module>.<harness>.patch` that the `falsify.py` script in the `helpers`
+folder of [partsfoundry/crate-workflows](https://github.com/partsfoundry/crate-workflows), run
+with `python3`, replays. The [README](../README.md) names the install steps, the tested Kani
+version and where the harnesses live.
 
 Among the harnesses complete over their whole domain rather than bounded are
 `a_headers_fields_survive_the_round_trip` (every value of all nine header fields),
