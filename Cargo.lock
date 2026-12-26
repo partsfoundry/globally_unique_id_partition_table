@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "globally_unique_id_partition_table"
-version = "0.1.0"
+version = "0.1.0-pre.1"
 dependencies = [
  "master_boot_record",
  "uuid",
