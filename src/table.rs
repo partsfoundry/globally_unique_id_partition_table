@@ -17,7 +17,7 @@ pub struct PartitionTable<'a> {
     /// Exactly `entry_count * entry_size_bytes` bytes, the span the array CRC covers. Trimmed on the way
     /// in so nothing downstream has to remember to.
     entries: &'a [u8],
-    logical_block_size_bytes: usize,
+    logical_block_size_bytes: BlockSize,
 }
 
 /// The header, the block size and how many entries are in use: the 16 KiB array stays out of a
@@ -26,7 +26,10 @@ impl core::fmt::Debug for PartitionTable<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PartitionTable")
             .field("header", &self.header)
-            .field("logical_block_size_bytes", &self.logical_block_size_bytes)
+            .field(
+                "logical_block_size_bytes",
+                &self.logical_block_size_bytes.size_bytes(),
+            )
             .field("used_entries", &self.partitions().count())
             .finish_non_exhaustive()
     }
@@ -69,7 +72,7 @@ impl<'a> PartitionTable<'a> {
     /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
     pub fn parse(header_block: &[u8], entry_array: &'a [u8]) -> Result<PartitionTable<'a>, Error> {
-        let logical_block_size_bytes = header_block.len();
+        let logical_block_size_bytes = BlockSize::new(header_block.len());
         let header = Header::decode(header_block)?;
 
         if header.my_logical_block_address != PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
@@ -101,9 +104,17 @@ impl<'a> PartitionTable<'a> {
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::{ENTRY_ARRAY_BYTES, PartitionTable, uuid::Uuid};
+    /// # use globally_unique_id_partition_table::{
+    /// #     BlockSize, ENTRY_ARRAY_BYTES, PartitionTable, uuid::Uuid,
+    /// # };
     /// let mut array = [0u8; ENTRY_ARRAY_BYTES];
-    /// let table = PartitionTable::create(Uuid::nil(), 512, 131_072, &[], &mut array)?;
+    /// let table = PartitionTable::create(
+    ///     Uuid::nil(),
+    ///     BlockSize::new(512),
+    ///     131_072,
+    ///     &[],
+    ///     &mut array,
+    /// )?;
     /// let mut backup = [0u8; 512];
     /// table.write_backup_header(&mut backup)?;
     /// let restored = PartitionTable::parse_backup(&backup, table.entry_array(), 131_072)?;
@@ -117,10 +128,10 @@ impl<'a> PartitionTable<'a> {
         backup_entries: &'a [u8],
         block_count: u64,
     ) -> Result<PartitionTable<'a>, Error> {
-        let logical_block_size_bytes = backup_block.len();
+        let logical_block_size_bytes = BlockSize::new(backup_block.len());
         let backup = Header::decode(backup_block)?;
         let last = block_count.checked_sub(1).ok_or(Error::ZeroBlockCount)?;
-        if backup.my_logical_block_address != last {
+        if backup.my_logical_block_address != LogicalBlockAddress::new(last) {
             return Err(Error::NotBackup {
                 claimed_block: backup.my_logical_block_address,
             });
@@ -134,12 +145,13 @@ impl<'a> PartitionTable<'a> {
         let array_blocks = array_blocks(&backup, logical_block_size_bytes)?;
         let array_end = backup
             .entry_array_logical_block_address
+            .logical_block_address()
             .checked_add(array_blocks)
             .ok_or(Error::AddressOverflow)?;
         if backup.entry_array_logical_block_address <= backup.last_usable_logical_block_address {
             return Err(Error::UsableRangeReachesBackup);
         }
-        if array_end > backup.my_logical_block_address {
+        if array_end > backup.my_logical_block_address.logical_block_address() {
             return Err(Error::BackupArrayOverlapsHeader);
         }
         Self::checked(
@@ -153,7 +165,7 @@ impl<'a> PartitionTable<'a> {
     pub(crate) fn checked(
         header: Header,
         entry_array: &'a [u8],
-        logical_block_size_bytes: usize,
+        logical_block_size_bytes: BlockSize,
     ) -> Result<PartitionTable<'a>, Error> {
         let entries = check_entry_array(&header, entry_array)?;
         let array_blocks = array_blocks(&header, logical_block_size_bytes)?;
@@ -162,6 +174,7 @@ impl<'a> PartitionTable<'a> {
         // block, so there is one more block than its address.
         let block_count = header
             .alternate_logical_block_address
+            .logical_block_address()
             .checked_add(1)
             .ok_or(Error::AddressOverflow)?;
 
@@ -177,13 +190,18 @@ impl<'a> PartitionTable<'a> {
         // can put any u64 in any of these fields.
         let primary_end = header
             .entry_array_logical_block_address
+            .logical_block_address()
             .checked_add(array_blocks)
             .ok_or(Error::AddressOverflow)?;
         let backup_reserved = array_blocks.checked_add(1).ok_or(Error::AddressOverflow)?;
         if header.entry_array_logical_block_address <= PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
             return Err(Error::EntryArrayAtOrBelowHeader);
         }
-        if primary_end > header.first_usable_logical_block_address {
+        if primary_end
+            > header
+                .first_usable_logical_block_address
+                .logical_block_address()
+        {
             return Err(Error::PrimaryTableOverlapsUsable);
         }
         if block_count < backup_reserved {
@@ -191,7 +209,11 @@ impl<'a> PartitionTable<'a> {
         }
         // `>=`, not `>`: `block_count - backup_reserved` IS the backup array's first block (what
         // `backup_entry_array_logical_block_address` computes), so equality puts a usable block inside the backup array.
-        if header.last_usable_logical_block_address >= block_count - backup_reserved {
+        if header
+            .last_usable_logical_block_address
+            .logical_block_address()
+            >= block_count - backup_reserved
+        {
             return Err(Error::UsableRangeReachesBackup);
         }
 
@@ -219,8 +241,9 @@ impl<'a> PartitionTable<'a> {
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::Entry;
-    /// # use globally_unique_id_partition_table::PartitionTable;
+    /// # use globally_unique_id_partition_table::{
+    /// #     BlockSize, Entry, LogicalBlockAddress, PartitionTable,
+    /// # };
     /// # use globally_unique_id_partition_table::guid::types;
     /// # use uuid::Uuid;
     /// # let disk_guid = Uuid::nil();
@@ -228,9 +251,15 @@ impl<'a> PartitionTable<'a> {
     /// let mut array = [0u8; globally_unique_id_partition_table::ENTRY_ARRAY_BYTES];
     /// let table = PartitionTable::create(
     ///     disk_guid,
-    ///     512,
+    ///     BlockSize::new(512),
     ///     131_072, // a 64 MiB disk
-    ///     &[Entry::new(types::LINUX_FILESYSTEM, part_guid, 2048, 131_038).with_name("data")?],
+    ///     &[Entry::new(
+    ///         types::LINUX_FILESYSTEM,
+    ///         part_guid,
+    ///         LogicalBlockAddress::new(2048),
+    ///         LogicalBlockAddress::new(131_038),
+    ///     )
+    ///     .with_name("data")?],
     ///     &mut array,
     /// )?;
     ///
@@ -243,7 +272,7 @@ impl<'a> PartitionTable<'a> {
     /// ```
     pub fn create(
         disk_guid: Uuid,
-        logical_block_size_bytes: usize,
+        logical_block_size_bytes: BlockSize,
         block_count: u64,
         partitions: &[Entry],
         entry_array: &'a mut [u8],
@@ -275,11 +304,13 @@ impl<'a> PartitionTable<'a> {
             });
         }
 
+        let block_size_bytes = logical_block_size_bytes.size_bytes() as u64;
         let array_bytes = entry_array.len() as u64;
-        let array_blocks = array_bytes.div_ceil(logical_block_size_bytes as u64);
+        let array_blocks = array_bytes.div_ceil(block_size_bytes);
         // LBA 0 is the protective MBR, LBA 1 the header, then the array; the backup is the array
         // again and then the header, at the very end. Everything between is usable.
-        let first_usable = PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS + 1 + array_blocks;
+        let first_usable =
+            PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.logical_block_address() + 1 + array_blocks;
         // The smallest disk this table fits on: the primary table, one usable block, the backup
         // array and the backup header.
         let need = first_usable + array_blocks + 2;
@@ -299,11 +330,13 @@ impl<'a> PartitionTable<'a> {
 
         let header = Header {
             my_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS,
-            alternate_logical_block_address: block_count - 1,
-            first_usable_logical_block_address: first_usable,
-            last_usable_logical_block_address: last_usable,
+            alternate_logical_block_address: LogicalBlockAddress::new(block_count - 1),
+            first_usable_logical_block_address: LogicalBlockAddress::new(first_usable),
+            last_usable_logical_block_address: LogicalBlockAddress::new(last_usable),
             disk_guid,
-            entry_array_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS + 1,
+            entry_array_logical_block_address: LogicalBlockAddress::new(
+                PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.logical_block_address() + 1,
+            ),
             entry_count,
             entry_size_bytes: entry::ENTRY_BYTES_U32,
             entry_array_crc: crc32(entry_array),
@@ -346,20 +379,26 @@ impl<'a> PartitionTable<'a> {
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::{ENTRY_ARRAY_BYTES, PartitionTable};
+    /// # use globally_unique_id_partition_table::{BlockSize, ENTRY_ARRAY_BYTES, PartitionTable};
     /// # use globally_unique_id_partition_table::uuid::Uuid;
     /// let mut array = [0u8; ENTRY_ARRAY_BYTES];
-    /// let table = PartitionTable::create(Uuid::nil(), 512, 131_072, &[], &mut array)?;
+    /// let table = PartitionTable::create(
+    ///     Uuid::nil(),
+    ///     BlockSize::new(512),
+    ///     131_072,
+    ///     &[],
+    ///     &mut array,
+    /// )?;
     /// let mut backup = [0u8; 512];
     /// table.write_backup_header(&mut backup)?;
     /// table.check_backup(&backup, table.entry_array())?;
     /// # Ok::<(), globally_unique_id_partition_table::Error>(())
     /// ```
     pub fn check_backup(&self, backup_block: &[u8], backup_entries: &[u8]) -> Result<(), Error> {
-        if backup_block.len() != self.logical_block_size_bytes {
+        if backup_block.len() != self.logical_block_size_bytes.size_bytes() {
             return Err(Error::BlockSizeMismatch {
                 table_logical_block_size_bytes: self.logical_block_size_bytes,
-                block_length_bytes: backup_block.len(),
+                block_length_bytes: BlockSize::new(backup_block.len()),
             });
         }
         let backup = Header::decode(backup_block)?;
@@ -450,54 +489,62 @@ impl<'a> PartitionTable<'a> {
     /// The logical block size, taken from the length of the header block.
     ///
     /// Name: ratified 2026-12-27.
-    pub fn logical_block_size_bytes(&self) -> usize {
+    pub fn logical_block_size_bytes(&self) -> BlockSize {
         self.logical_block_size_bytes
     }
 
     /// How many blocks the disk has, according to the header (`alternate_logical_block_address + 1`).
     pub fn block_count(&self) -> u64 {
-        self.header.alternate_logical_block_address + 1
+        self.header
+            .alternate_logical_block_address
+            .logical_block_address()
+            + 1
     }
 
     /// First block a partition may occupy.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn first_usable_logical_block_address(&self) -> u64 {
+    pub fn first_usable_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.first_usable_logical_block_address
     }
 
     /// Last block a partition may occupy, inclusive.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn last_usable_logical_block_address(&self) -> u64 {
+    pub fn last_usable_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.last_usable_logical_block_address
     }
 
     /// Where the backup header goes: the last block of the disk.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn backup_header_logical_block_address(&self) -> u64 {
+    pub fn backup_header_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.alternate_logical_block_address
     }
 
     /// Where the primary entry array goes.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn primary_entry_array_logical_block_address(&self) -> u64 {
+    pub fn primary_entry_array_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.entry_array_logical_block_address
     }
 
     /// Where the backup entry array goes: immediately below the backup header.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn backup_entry_array_logical_block_address(&self) -> u64 {
-        self.header.alternate_logical_block_address - self.entry_array_blocks()
+    pub fn backup_entry_array_logical_block_address(&self) -> LogicalBlockAddress {
+        LogicalBlockAddress::new(
+            self.header
+                .alternate_logical_block_address
+                .logical_block_address()
+                - self.entry_array_blocks(),
+        )
     }
 
     /// How many blocks the entry array occupies. 32 for the usual 16 KiB array on a 512-byte disk,
     /// 4 on a 4K-native one.
     pub fn entry_array_blocks(&self) -> u64 {
-        (self.entries.len() as u64).div_ceil(self.logical_block_size_bytes as u64)
+        (self.entries.len() as u64).div_ceil(self.logical_block_size_bytes.size_bytes() as u64)
     }
 
     /// How many entries the array holds, used or not.
@@ -560,10 +607,10 @@ impl<'a> PartitionTable<'a> {
     /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn check_protective_master_boot_record(&self, block: &[u8]) -> Result<(), Error> {
-        if block.len() != self.logical_block_size_bytes {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
             return Err(Error::BlockSizeMismatch {
                 table_logical_block_size_bytes: self.logical_block_size_bytes,
-                block_length_bytes: block.len(),
+                block_length_bytes: BlockSize::new(block.len()),
             });
         }
         master_boot_record::validate(block, self.block_count())
@@ -589,10 +636,10 @@ impl<'a> PartitionTable<'a> {
     /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn write_protective_master_boot_record(&self, block: &mut [u8]) -> Result<(), Error> {
-        if block.len() != self.logical_block_size_bytes {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
             return Err(Error::BlockSizeMismatch {
                 table_logical_block_size_bytes: self.logical_block_size_bytes,
-                block_length_bytes: block.len(),
+                block_length_bytes: BlockSize::new(block.len()),
             });
         }
         master_boot_record::write(block, self.block_count())
@@ -615,10 +662,10 @@ impl<'a> PartitionTable<'a> {
     /// # Ok::<(), globally_unique_id_partition_table::Error>(())
     /// ```
     pub fn write_primary_header(&self, block: &mut [u8]) -> Result<(), Error> {
-        if block.len() != self.logical_block_size_bytes {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
             return Err(Error::BlockSizeMismatch {
                 table_logical_block_size_bytes: self.logical_block_size_bytes,
-                block_length_bytes: block.len(),
+                block_length_bytes: BlockSize::new(block.len()),
             });
         }
         self.header.encode_into(block)
@@ -646,10 +693,10 @@ impl<'a> PartitionTable<'a> {
     /// # Ok::<(), globally_unique_id_partition_table::Error>(())
     /// ```
     pub fn write_backup_header(&self, block: &mut [u8]) -> Result<(), Error> {
-        if block.len() != self.logical_block_size_bytes {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
             return Err(Error::BlockSizeMismatch {
                 table_logical_block_size_bytes: self.logical_block_size_bytes,
-                block_length_bytes: block.len(),
+                block_length_bytes: BlockSize::new(block.len()),
             });
         }
         self.backup_header().encode_into(block)
@@ -675,8 +722,10 @@ impl<'a> PartitionTable<'a> {
 pub(crate) fn primary_from_backup(backup: Header, last: u64) -> Header {
     Header {
         my_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS,
-        alternate_logical_block_address: last,
-        entry_array_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS + 1,
+        alternate_logical_block_address: LogicalBlockAddress::new(last),
+        entry_array_logical_block_address: LogicalBlockAddress::new(
+            PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.logical_block_address() + 1,
+        ),
         ..backup
     }
 }
@@ -724,13 +773,16 @@ pub(crate) fn check_entry_array<'a>(
 }
 
 /// How many blocks the entry array occupies, from a header and a block size.
-pub(crate) fn array_blocks(header: &Header, logical_block_size_bytes: usize) -> Result<u64, Error> {
+pub(crate) fn array_blocks(
+    header: &Header,
+    logical_block_size_bytes: BlockSize,
+) -> Result<u64, Error> {
     let bytes = header
         .entry_array_size_bytes()
         .ok_or(Error::EntryCountOverflow {
             entry_count: header.entry_count,
         })? as u64;
-    Ok(bytes.div_ceil(logical_block_size_bytes as u64))
+    Ok(bytes.div_ceil(logical_block_size_bytes.size_bytes() as u64))
 }
 
 /// Every rule about where partitions may sit, applied to an entry array.
@@ -757,7 +809,7 @@ pub(crate) fn check_partitions(
         if !e.is_used() {
             continue;
         }
-        let offset = i * entry_size_bytes;
+        let offset = ByteOffset::new((i * entry_size_bytes) as u64);
         if e.last_logical_block_address < e.first_logical_block_address {
             return Err(Error::PartitionRange { index: i, offset });
         }
@@ -771,7 +823,7 @@ pub(crate) fn check_partitions(
                 return Err(Error::PartitionsOverlap {
                     first: i,
                     second: j,
-                    offset: j * entry_size_bytes,
+                    offset: ByteOffset::new((j * entry_size_bytes) as u64),
                 });
             }
         }

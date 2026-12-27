@@ -2,6 +2,8 @@
 //!
 //! Name: ratified 2026-11-20.
 
+use crate::{BlockSize, ByteOffset, LogicalBlockAddress};
+
 /// Everything this crate refuses, and why.
 ///
 /// One variant per rule, carrying the numbers that make the failure diagnosable, because "invalid
@@ -17,7 +19,7 @@ pub enum Error {
         /// The length of the block the caller supplied, in bytes.
         ///
         /// Name: ratified 2026-12-27.
-        size_bytes: usize,
+        size_bytes: BlockSize,
     },
     /// A buffer offered as one logical block is over 4096 bytes. See
     /// [`is_block_size_ok`](crate::is_block_size_ok).
@@ -27,7 +29,7 @@ pub enum Error {
         /// The length of the block the caller supplied, in bytes.
         ///
         /// Name: ratified 2026-12-27.
-        size_bytes: usize,
+        size_bytes: BlockSize,
     },
     /// A buffer offered as one logical block is between 512 and 4096 bytes and is not a power of
     /// two. See [`is_block_size_ok`](crate::is_block_size_ok).
@@ -37,7 +39,7 @@ pub enum Error {
         /// The length of the block the caller supplied, in bytes.
         ///
         /// Name: ratified 2026-12-27.
-        size_bytes: usize,
+        size_bytes: BlockSize,
     },
     /// The eight bytes at offset 0 are not `EFI PART`. Usually means "this disk has no GPT",
     /// which is a normal answer rather than a corruption.
@@ -169,20 +171,20 @@ pub enum Error {
     /// against.
     NotPrimary {
         /// The block the header says it lives at.
-        my_logical_block_address: u64,
+        my_logical_block_address: LogicalBlockAddress,
     },
     /// [`PartitionTable::parse_backup`](crate::PartitionTable::parse_backup)
     /// was given a header that says it lives somewhere other than the last block of the disk.
     NotBackup {
         /// The block the header says it lives at.
-        claimed_block: u64,
+        claimed_block: LogicalBlockAddress,
     },
     /// `FirstUsableLBA` is above `LastUsableLBA`, so the disk has no usable blocks at all.
     UsableRange {
         /// The header's first usable block.
-        first: u64,
+        first: LogicalBlockAddress,
         /// The header's last usable block.
-        last: u64,
+        last: LogicalBlockAddress,
     },
     /// A table method was handed a block whose length differs from the table's logical block size.
     ///
@@ -191,11 +193,11 @@ pub enum Error {
         /// The logical block size the table counts in.
         ///
         /// Name: ratified 2026-12-27.
-        table_logical_block_size_bytes: usize,
+        table_logical_block_size_bytes: BlockSize,
         /// The length of the block the caller supplied.
         ///
         /// Name: ratified 2026-12-27.
-        block_length_bytes: usize,
+        block_length_bytes: BlockSize,
     },
     /// The disk has no blocks at all.
     ///
@@ -234,7 +236,7 @@ pub enum Error {
         /// The entry's byte offset in the supplied array.
         ///
         /// Name: ratified 2026-12-27.
-        offset: usize,
+        offset: ByteOffset,
     },
     /// A used entry that starts below `FirstUsableLBA` or ends above `LastUsableLBA`. This is the
     /// check that catches a table copied onto a smaller disk.
@@ -244,7 +246,7 @@ pub enum Error {
         /// The entry's byte offset in the supplied array.
         ///
         /// Name: ratified 2026-12-27.
-        offset: usize,
+        offset: ByteOffset,
     },
     /// Two used entries claim a block in common. Zero-indexed, and always reported with the lower
     /// index first.
@@ -256,7 +258,7 @@ pub enum Error {
         /// The higher entry's byte offset in the supplied array.
         ///
         /// Name: ratified 2026-12-27.
-        offset: usize,
+        offset: ByteOffset,
     },
     /// The backup header disagrees with the primary about something they must agree on.
     Backup(BackupMismatchError),
@@ -440,13 +442,25 @@ impl Error {
     fn fmt_table(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Error::BlockSizeTooSmall { size_bytes } => {
-                write!(f, "logical block size {size_bytes} is under 512 bytes")
+                write!(
+                    f,
+                    "logical block size {} is under 512 bytes",
+                    size_bytes.size_bytes()
+                )
             }
             Error::BlockSizeTooLarge { size_bytes } => {
-                write!(f, "logical block size {size_bytes} is over 4096 bytes")
+                write!(
+                    f,
+                    "logical block size {} is over 4096 bytes",
+                    size_bytes.size_bytes()
+                )
             }
             Error::BlockSizeNotPowerOfTwo { size_bytes } => {
-                write!(f, "logical block size {size_bytes} is not a power of two")
+                write!(
+                    f,
+                    "logical block size {} is not a power of two",
+                    size_bytes.size_bytes()
+                )
             }
             Error::Signature => f.write_str("no EFI PART signature: this is not a GPT header"),
             Error::Revision { found } => write!(f, "GPT revision {found:#010x} is not 1.0"),
@@ -526,17 +540,24 @@ impl Error {
             } => {
                 write!(
                     f,
-                    "header says it lives at LBA {my_logical_block_address}, not 1"
+                    "header says it lives at LBA {}, not 1",
+                    my_logical_block_address.logical_block_address()
                 )
             }
             Error::NotBackup { claimed_block } => {
                 write!(
                     f,
-                    "header says it lives at LBA {claimed_block}, not the last block"
+                    "header says it lives at LBA {}, not the last block",
+                    claimed_block.logical_block_address()
                 )
             }
             Error::UsableRange { first, last } => {
-                write!(f, "usable range {first}..={last} is empty")
+                write!(
+                    f,
+                    "usable range {}..={} is empty",
+                    first.logical_block_address(),
+                    last.logical_block_address()
+                )
             }
             Error::BlockSizeMismatch {
                 table_logical_block_size_bytes,
@@ -544,7 +565,9 @@ impl Error {
             } => {
                 write!(
                     f,
-                    "the table uses {table_logical_block_size_bytes}-byte logical blocks, the block is {block_length_bytes} bytes"
+                    "the table uses {}-byte logical blocks, the block is {} bytes",
+                    table_logical_block_size_bytes.size_bytes(),
+                    block_length_bytes.size_bytes()
                 )
             }
             Error::ZeroBlockCount => f.write_str("the disk has no blocks"),
@@ -567,13 +590,15 @@ impl Error {
             Error::PartitionRange { index, offset } => {
                 write!(
                     f,
-                    "partition {index} ends before it starts at byte offset {offset}"
+                    "partition {index} ends before it starts at byte offset {}",
+                    offset.offset_bytes()
                 )
             }
             Error::PartitionOutsideUsable { index, offset } => {
                 write!(
                     f,
-                    "partition {index} is outside the usable range at byte offset {offset}"
+                    "partition {index} is outside the usable range at byte offset {}",
+                    offset.offset_bytes()
                 )
             }
             Error::PartitionsOverlap {
@@ -583,7 +608,8 @@ impl Error {
             } => {
                 write!(
                     f,
-                    "partitions {first} and {second} overlap at byte offset {offset}"
+                    "partitions {first} and {second} overlap at byte offset {}",
+                    offset.offset_bytes()
                 )
             }
             Error::Backup(_) => f.write_str("the backup header disagrees with the primary"),
@@ -765,9 +791,15 @@ mod tests {
     #[test]
     fn every_refusal_renders_a_distinct_message() {
         let all = [
-            Error::BlockSizeTooSmall { size_bytes: 100 },
-            Error::BlockSizeTooLarge { size_bytes: 8192 },
-            Error::BlockSizeNotPowerOfTwo { size_bytes: 1000 },
+            Error::BlockSizeTooSmall {
+                size_bytes: BlockSize::new(100),
+            },
+            Error::BlockSizeTooLarge {
+                size_bytes: BlockSize::new(8192),
+            },
+            Error::BlockSizeNotPowerOfTwo {
+                size_bytes: BlockSize::new(1000),
+            },
             Error::Signature,
             Error::Revision { found: 2 },
             Error::HeaderSizeTooSmall { size_bytes: 10 },
@@ -802,13 +834,18 @@ mod tests {
                 computed: 2,
             },
             Error::NotPrimary {
-                my_logical_block_address: 9,
+                my_logical_block_address: LogicalBlockAddress::new(9),
             },
-            Error::NotBackup { claimed_block: 9 },
-            Error::UsableRange { first: 5, last: 4 },
+            Error::NotBackup {
+                claimed_block: LogicalBlockAddress::new(9),
+            },
+            Error::UsableRange {
+                first: LogicalBlockAddress::new(5),
+                last: LogicalBlockAddress::new(4),
+            },
             Error::BlockSizeMismatch {
-                table_logical_block_size_bytes: 512,
-                block_length_bytes: 1024,
+                table_logical_block_size_bytes: BlockSize::new(512),
+                block_length_bytes: BlockSize::new(1024),
             },
             Error::ZeroBlockCount,
             Error::AddressOverflow,
@@ -819,16 +856,16 @@ mod tests {
             Error::BackupArrayOverlapsHeader,
             Error::PartitionRange {
                 index: 1,
-                offset: 2,
+                offset: ByteOffset::new(2),
             },
             Error::PartitionOutsideUsable {
                 index: 1,
-                offset: 2,
+                offset: ByteOffset::new(2),
             },
             Error::PartitionsOverlap {
                 first: 0,
                 second: 1,
-                offset: 2,
+                offset: ByteOffset::new(2),
             },
             Error::Backup(BackupMismatchError::DiskGuid),
             Error::MasterBootRecord(MasterBootRecordError::Signature),
@@ -909,9 +946,15 @@ mod tests {
                 .contains(&MasterBootRecordError::Signature.to_string())
         );
         let others = [
-            Error::BlockSizeTooSmall { size_bytes: 100 },
-            Error::BlockSizeTooLarge { size_bytes: 8192 },
-            Error::BlockSizeNotPowerOfTwo { size_bytes: 1000 },
+            Error::BlockSizeTooSmall {
+                size_bytes: BlockSize::new(100),
+            },
+            Error::BlockSizeTooLarge {
+                size_bytes: BlockSize::new(8192),
+            },
+            Error::BlockSizeNotPowerOfTwo {
+                size_bytes: BlockSize::new(1000),
+            },
             Error::Signature,
             Error::Revision { found: 2 },
             Error::HeaderSizeTooSmall { size_bytes: 10 },
@@ -946,13 +989,18 @@ mod tests {
                 computed: 2,
             },
             Error::NotPrimary {
-                my_logical_block_address: 9,
+                my_logical_block_address: LogicalBlockAddress::new(9),
             },
-            Error::NotBackup { claimed_block: 9 },
-            Error::UsableRange { first: 5, last: 4 },
+            Error::NotBackup {
+                claimed_block: LogicalBlockAddress::new(9),
+            },
+            Error::UsableRange {
+                first: LogicalBlockAddress::new(5),
+                last: LogicalBlockAddress::new(4),
+            },
             Error::BlockSizeMismatch {
-                table_logical_block_size_bytes: 512,
-                block_length_bytes: 1024,
+                table_logical_block_size_bytes: BlockSize::new(512),
+                block_length_bytes: BlockSize::new(1024),
             },
             Error::ZeroBlockCount,
             Error::AddressOverflow,
@@ -963,16 +1011,16 @@ mod tests {
             Error::BackupArrayOverlapsHeader,
             Error::PartitionRange {
                 index: 1,
-                offset: 2,
+                offset: ByteOffset::new(2),
             },
             Error::PartitionOutsideUsable {
                 index: 1,
-                offset: 2,
+                offset: ByteOffset::new(2),
             },
             Error::PartitionsOverlap {
                 first: 0,
                 second: 1,
-                offset: 2,
+                offset: ByteOffset::new(2),
             },
             Error::DiskTooSmall {
                 blocks: 1,

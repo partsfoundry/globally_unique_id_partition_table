@@ -8,7 +8,7 @@ pub use ::master_boot_record::protective::PROTECTIVE_OPERATING_SYSTEM_TYPE;
 
 #[cfg(doc)]
 use crate::MasterBootRecordError;
-use crate::{Error, block_size_error, is_block_size_ok};
+use crate::{BlockSize, Error, block_size_error, is_block_size_ok};
 
 /// Write a protective MBR for a disk of `block_count` blocks into `block`, the disk's first block,
 /// and zero the rest of it. The record is [`::master_boot_record::protective::write`]'s.
@@ -63,12 +63,12 @@ pub fn write(block: &mut [u8], block_count: u64) -> Result<(), Error> {
 ///
 /// Name: ratified 2026-11-20.
 pub fn validate(block: &[u8], block_count: u64) -> Result<(), Error> {
-    if !is_block_size_ok(block.len()) {
-        return Err(block_size_error(block.len()));
+    if !is_block_size_ok(BlockSize::new(block.len())) {
+        return Err(block_size_error(BlockSize::new(block.len())));
     }
     let sector = block
         .first_chunk::<SECTOR_BYTES>()
-        .ok_or_else(|| block_size_error(block.len()))?;
+        .ok_or_else(|| block_size_error(BlockSize::new(block.len())))?;
     ::master_boot_record::protective::validate(sector, block_count).map_err(Error::MasterBootRecord)
 }
 
@@ -79,10 +79,10 @@ const SECTOR_BYTES: usize = 512;
 /// The first 512 bytes of an accepted block, or the block-size refusal.
 fn first_sector(block: &mut [u8]) -> Result<&mut [u8; SECTOR_BYTES], Error> {
     let len = block.len();
-    if !is_block_size_ok(len) {
-        return Err(block_size_error(len));
+    if !is_block_size_ok(BlockSize::new(len)) {
+        return Err(block_size_error(BlockSize::new(len)));
     }
     block
         .first_chunk_mut::<SECTOR_BYTES>()
-        .ok_or_else(|| block_size_error(len))
+        .ok_or_else(|| block_size_error(BlockSize::new(len)))
 }

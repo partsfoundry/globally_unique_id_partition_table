@@ -57,6 +57,142 @@ pub use header::Header;
 pub use uuid;
 use uuid::Uuid;
 
+/// A logical block address (LBA) on a GPT disk: a block index, not a byte offset.
+///
+/// The wrapper keeps a block address from being passed where a byte offset, byte length or block
+/// size is expected.
+///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::LogicalBlockAddress;
+/// let lba = LogicalBlockAddress::new(2048);
+/// assert_eq!(lba.logical_block_address(), 2048);
+/// ```
+///
+/// Name: ratified 2026-12-27.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct LogicalBlockAddress(u64);
+
+impl LogicalBlockAddress {
+    /// A logical block address named by its block number.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn new(logical_block_address: u64) -> Self {
+        Self(logical_block_address)
+    }
+
+    /// The block number this address names.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn logical_block_address(self) -> u64 {
+        self.0
+    }
+}
+
+/// A block size in bytes: a table's logical block size or a device's transfer block size.
+///
+/// The wrapper does not judge whether the value is an accepted GPT block size;
+/// [`is_block_size_ok`] does.
+///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::BlockSize;
+/// let size = BlockSize::new(512);
+/// assert_eq!(size.size_bytes(), 512);
+/// ```
+///
+/// Name: ratified 2026-12-27.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct BlockSize(usize);
+
+impl BlockSize {
+    /// A block size in bytes.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn new(size_bytes: usize) -> Self {
+        Self(size_bytes)
+    }
+
+    /// The size in bytes.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn size_bytes(self) -> usize {
+        self.0
+    }
+}
+
+/// A byte offset on a disk.
+///
+/// Kept apart from [`ByteLength`] and [`LogicalBlockAddress`] so that adjacent byte coordinates
+/// cannot be swapped silently.
+///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::ByteOffset;
+/// let offset = ByteOffset::new(512);
+/// assert_eq!(offset.offset_bytes(), 512);
+/// ```
+///
+/// Name: ratified 2026-12-27.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ByteOffset(u64);
+
+impl ByteOffset {
+    /// A byte offset from the start of the disk.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn new(offset_bytes: u64) -> Self {
+        Self(offset_bytes)
+    }
+
+    /// The offset in bytes.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn offset_bytes(self) -> u64 {
+        self.0
+    }
+}
+
+/// A length in bytes on a disk.
+///
+/// Kept apart from [`ByteOffset`] and [`BlockSize`] so that adjacent byte coordinates cannot be
+/// swapped silently.
+///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::ByteLength;
+/// let length = ByteLength::new(16384);
+/// assert_eq!(length.length_bytes(), 16384);
+/// ```
+///
+/// Name: ratified 2026-12-27.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ByteLength(u64);
+
+impl ByteLength {
+    /// A length in bytes.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn new(length_bytes: u64) -> Self {
+        Self(length_bytes)
+    }
+
+    /// The length in bytes.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn length_bytes(self) -> u64 {
+        self.0
+    }
+}
+
 /// The smallest logical block a GPT disk can have, and what almost every disk reports.
 ///
 /// Name: ratified 2026-11-20.
@@ -73,7 +209,7 @@ pub const MAXIMUM_BLOCK_BYTES: usize = 4096;
 /// before it has read anything.
 ///
 /// Name: ratified 2026-11-20.
-pub const PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS: u64 = 1;
+pub const PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS: LogicalBlockAddress = LogicalBlockAddress::new(1);
 
 /// Entries in a table written by [`PartitionTable::create`] with a
 /// [`ENTRY_ARRAY_BYTES`]-sized buffer, and what every tool in the world writes.
@@ -97,22 +233,22 @@ pub const ENTRY_ARRAY_BYTES: usize = DEFAULT_ENTRY_COUNT as usize * entry::ENTRY
 /// # Examples
 ///
 /// ```
-/// use globally_unique_id_partition_table::is_block_size_ok;
-/// assert!(is_block_size_ok(512));
-/// assert!(!is_block_size_ok(1000));
+/// use globally_unique_id_partition_table::{BlockSize, is_block_size_ok};
+/// assert!(is_block_size_ok(BlockSize::new(512)));
+/// assert!(!is_block_size_ok(BlockSize::new(1000)));
 /// ```
-pub const fn is_block_size_ok(logical_block_size_bytes: usize) -> bool {
-    logical_block_size_bytes >= MINIMUM_BLOCK_BYTES
-        && logical_block_size_bytes <= MAXIMUM_BLOCK_BYTES
-        && logical_block_size_bytes.is_power_of_two()
+pub const fn is_block_size_ok(logical_block_size_bytes: BlockSize) -> bool {
+    let size = logical_block_size_bytes.size_bytes();
+    size >= MINIMUM_BLOCK_BYTES && size <= MAXIMUM_BLOCK_BYTES && size.is_power_of_two()
 }
 
 /// The refusal for a block size [`is_block_size_ok`] rejects: under the minimum, over the maximum,
 /// or not a power of two.
-pub(crate) fn block_size_error(size_bytes: usize) -> Error {
-    if size_bytes < MINIMUM_BLOCK_BYTES {
+pub(crate) fn block_size_error(size_bytes: BlockSize) -> Error {
+    let size = size_bytes.size_bytes();
+    if size < MINIMUM_BLOCK_BYTES {
         Error::BlockSizeTooSmall { size_bytes }
-    } else if size_bytes > MAXIMUM_BLOCK_BYTES {
+    } else if size > MAXIMUM_BLOCK_BYTES {
         Error::BlockSizeTooLarge { size_bytes }
     } else {
         Error::BlockSizeNotPowerOfTwo { size_bytes }

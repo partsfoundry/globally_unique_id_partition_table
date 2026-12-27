@@ -7,7 +7,7 @@
 //! zero (the Apple fixture pins that), so find a partition by type or unique GUID.
 
 use crate::guid::{self, Uuid};
-use crate::{EntryNameBufferError, EntryNameError, EntryRangeError};
+use crate::{EntryNameBufferError, EntryNameError, EntryRangeError, LogicalBlockAddress};
 
 /// Bytes per partition entry, and the only size anything writes. The spec permits larger (any
 /// multiple of 8 that is at least 128) so entries can grow; this crate reads a larger entry by
@@ -63,8 +63,8 @@ mod at {
 pub struct Entry {
     pub(crate) type_guid: Uuid,
     pub(crate) unique_guid: Uuid,
-    pub(crate) first_logical_block_address: u64,
-    pub(crate) last_logical_block_address: u64,
+    pub(crate) first_logical_block_address: LogicalBlockAddress,
+    pub(crate) last_logical_block_address: LogicalBlockAddress,
     pub(crate) attributes: u64,
     pub(crate) name: [u16; NAME_UNITS],
 }
@@ -74,8 +74,8 @@ impl Entry {
     pub const UNUSED: Entry = Entry {
         type_guid: Uuid::nil(),
         unique_guid: Uuid::nil(),
-        first_logical_block_address: 0,
-        last_logical_block_address: 0,
+        first_logical_block_address: LogicalBlockAddress::new(0),
+        last_logical_block_address: LogicalBlockAddress::new(0),
         attributes: 0,
         name: [0; NAME_UNITS],
     };
@@ -89,17 +89,22 @@ impl Entry {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::Entry;
+    /// use globally_unique_id_partition_table::{Entry, LogicalBlockAddress};
     /// use globally_unique_id_partition_table::guid::types;
     /// use globally_unique_id_partition_table::uuid::Uuid;
-    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096);
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// );
     /// assert_eq!(entry.blocks(), Ok(2049));
     /// ```
     pub const fn new(
         type_guid: Uuid,
         unique_guid: Uuid,
-        first_logical_block_address: u64,
-        last_logical_block_address: u64,
+        first_logical_block_address: LogicalBlockAddress,
+        last_logical_block_address: LogicalBlockAddress,
     ) -> Entry {
         Entry {
             type_guid,
@@ -118,10 +123,15 @@ impl Entry {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::{Entry, entry};
+    /// use globally_unique_id_partition_table::{Entry, LogicalBlockAddress, entry};
     /// use globally_unique_id_partition_table::guid::types;
     /// use globally_unique_id_partition_table::uuid::Uuid;
-    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096)
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// )
     ///     .with_attributes(entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
     /// assert_eq!(entry.attributes(), entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
     /// ```
@@ -151,7 +161,7 @@ impl Entry {
     ///
     /// Name: ratified 2026-12-27.
     #[doc(alias = "StartingLBA")]
-    pub const fn first_logical_block_address(&self) -> u64 {
+    pub const fn first_logical_block_address(&self) -> LogicalBlockAddress {
         self.first_logical_block_address
     }
 
@@ -161,7 +171,7 @@ impl Entry {
     ///
     /// Name: ratified 2026-12-27.
     #[doc(alias = "EndingLBA")]
-    pub const fn last_logical_block_address(&self) -> u64 {
+    pub const fn last_logical_block_address(&self) -> LogicalBlockAddress {
         self.last_logical_block_address
     }
 
@@ -193,10 +203,15 @@ impl Entry {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::{Entry, EntryNameError};
+    /// use globally_unique_id_partition_table::{Entry, EntryNameError, LogicalBlockAddress};
     /// use globally_unique_id_partition_table::guid::types;
     /// use globally_unique_id_partition_table::uuid::Uuid;
-    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096)
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// )
     ///     .with_name("data")?;
     /// assert_eq!(entry.name()[0], u16::from(b'd'));
     /// # Ok::<(), EntryNameError>(())
@@ -237,18 +252,22 @@ impl Entry {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::{Entry, EntryRangeError};
+    /// use globally_unique_id_partition_table::{Entry, EntryRangeError, LogicalBlockAddress};
     /// use globally_unique_id_partition_table::guid::types;
     /// use globally_unique_id_partition_table::uuid::Uuid;
-    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096);
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// );
     /// assert_eq!(entry.blocks()?, 2049);
     /// # Ok::<(), EntryRangeError>(())
     /// ```
     pub const fn blocks(&self) -> Result<u64, EntryRangeError> {
-        match self
-            .last_logical_block_address
-            .checked_sub(self.first_logical_block_address)
-        {
+        let first = self.first_logical_block_address.logical_block_address();
+        let last = self.last_logical_block_address.logical_block_address();
+        match last.checked_sub(first) {
             Some(span) => match span.checked_add(1) {
                 Some(count) => Ok(count),
                 None => Err(EntryRangeError::SizeOverflow),
@@ -271,10 +290,15 @@ impl Entry {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::Entry;
+    /// use globally_unique_id_partition_table::{Entry, LogicalBlockAddress};
     /// use globally_unique_id_partition_table::guid::types;
     /// use globally_unique_id_partition_table::uuid::Uuid;
-    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096)
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// )
     ///     .with_name("data")?;
     /// let mut label = [0u8; 4 * globally_unique_id_partition_table::entry::NAME_UNITS];
     /// let n = entry.name_utf8(&mut label)?;
@@ -320,8 +344,14 @@ impl Entry {
                     .try_into()
                     .unwrap(),
             ),
-            first_logical_block_address: le64(bytes, at::FIRST_LOGICAL_BLOCK_ADDRESS),
-            last_logical_block_address: le64(bytes, at::LAST_LOGICAL_BLOCK_ADDRESS),
+            first_logical_block_address: LogicalBlockAddress::new(le64(
+                bytes,
+                at::FIRST_LOGICAL_BLOCK_ADDRESS,
+            )),
+            last_logical_block_address: LogicalBlockAddress::new(le64(
+                bytes,
+                at::LAST_LOGICAL_BLOCK_ADDRESS,
+            )),
             attributes: le64(bytes, at::ATTRIBUTES),
             name,
         }
@@ -342,9 +372,18 @@ impl Entry {
         bytes[at::UNIQUE_GUID..at::UNIQUE_GUID + 16]
             .copy_from_slice(&guid::to_disk(self.unique_guid));
         bytes[at::FIRST_LOGICAL_BLOCK_ADDRESS..at::FIRST_LOGICAL_BLOCK_ADDRESS + 8]
-            .copy_from_slice(&self.first_logical_block_address.to_le_bytes());
-        bytes[at::LAST_LOGICAL_BLOCK_ADDRESS..at::LAST_LOGICAL_BLOCK_ADDRESS + 8]
-            .copy_from_slice(&self.last_logical_block_address.to_le_bytes());
+            .copy_from_slice(
+                &self
+                    .first_logical_block_address
+                    .logical_block_address()
+                    .to_le_bytes(),
+            );
+        bytes[at::LAST_LOGICAL_BLOCK_ADDRESS..at::LAST_LOGICAL_BLOCK_ADDRESS + 8].copy_from_slice(
+            &self
+                .last_logical_block_address
+                .logical_block_address()
+                .to_le_bytes(),
+        );
         bytes[at::ATTRIBUTES..at::ATTRIBUTES + 8].copy_from_slice(&self.attributes.to_le_bytes());
         for (i, unit) in self.name.iter().enumerate() {
             let o = at::NAME + i * 2;
@@ -361,8 +400,10 @@ impl Entry {
     pub const fn overlaps(&self, other: &Entry) -> bool {
         self.is_used()
             && other.is_used()
-            && self.first_logical_block_address <= other.last_logical_block_address
-            && other.first_logical_block_address <= self.last_logical_block_address
+            && self.first_logical_block_address.logical_block_address()
+                <= other.last_logical_block_address.logical_block_address()
+            && other.first_logical_block_address.logical_block_address()
+                <= self.last_logical_block_address.logical_block_address()
     }
 }
 

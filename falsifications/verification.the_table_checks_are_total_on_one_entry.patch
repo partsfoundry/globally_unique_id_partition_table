@@ -6,17 +6,22 @@ written there would overwrite the table.
 
 Expected to fail: the assertion that the primary array ends at or before the first usable block.
 
-Region: 1 src/table.rs PartitionTable::checked sha256:be4a77b8689d940840d4ff9e6a845d0cf9328ad2b2cef09f0a121cf38e4e29e5
+Region: 1 src/table.rs PartitionTable::checked sha256:380d52518821ad096354fc2fa2b5e4320ec3d5d00e4585f00ca34de834ea203a
 
 diff --git a/src/table.rs b/src/table.rs
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -217,8 +217,5 @@
+@@ -197,13 +197,6 @@
          if header.entry_array_logical_block_address <= PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
              return Err(Error::EntryArrayAtOrBelowHeader);
          }
--        if primary_end > header.first_usable_logical_block_address {
+-        if primary_end
+-            > header
+-                .first_usable_logical_block_address
+-                .logical_block_address()
+-        {
 -            return Err(Error::PrimaryTableOverlapsUsable);
 -        }
          if block_count < backup_reserved {
              return Err(Error::DiskShorterThanBackup);
+         }

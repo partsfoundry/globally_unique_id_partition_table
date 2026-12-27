@@ -7,20 +7,30 @@
 //! plausible wrong bytes and the CRC blames a good table, so this is one tested function.
 //!
 //! ```
-//! # use globally_unique_id_partition_table::SpanError;
+//! # use globally_unique_id_partition_table::{
+//! #     BlockSize, ByteLength, ByteOffset, SpanError,
+//! # };
 //! # use globally_unique_id_partition_table::span::Span;
 //! // The primary header: LBA 1 of a 512-byte-block disk, fetched 4096 bytes at a time.
-//! let s = Span::covering(512, 512, 4096)?;
+//! let s = Span::covering(
+//!     ByteOffset::new(512),
+//!     ByteLength::new(512),
+//!     BlockSize::new(4096),
+//! )?;
 //! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 512));
 //!
 //! // The whole 16 KiB entry array, starting at LBA 2: five transfer blocks, and the bytes we
 //! // want begin 1024 into the first of them.
-//! let s = Span::covering(2 * 512, 16384, 4096)?;
+//! let s = Span::covering(
+//!     ByteOffset::new(2 * 512),
+//!     ByteLength::new(16384),
+//!     BlockSize::new(4096),
+//! )?;
 //! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 5, 1024));
 //! # Ok::<(), SpanError>(())
 //! ```
 
-use crate::SpanError;
+use crate::{BlockSize, ByteLength, ByteOffset, SpanError};
 
 /// A run of consecutive transfer blocks that contains a wanted byte range, plus where the range
 /// starts inside it.
@@ -73,17 +83,24 @@ impl Span {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::SpanError;
+    /// use globally_unique_id_partition_table::{BlockSize, ByteLength, ByteOffset, SpanError};
     /// use globally_unique_id_partition_table::span::Span;
-    /// let span = Span::covering(2 * 512, 16384, 4096)?;
+    /// let span = Span::covering(
+    ///     ByteOffset::new(2 * 512),
+    ///     ByteLength::new(16384),
+    ///     BlockSize::new(4096),
+    /// )?;
     /// assert_eq!((span.first_block(), span.blocks(), span.offset()), (0, 5, 1024));
     /// # Ok::<(), SpanError>(())
     /// ```
     pub const fn covering(
-        offset_bytes: u64,
-        length_bytes: u64,
-        transfer_size_bytes: u64,
+        offset_bytes: ByteOffset,
+        length_bytes: ByteLength,
+        transfer_size_bytes: BlockSize,
     ) -> Result<Span, SpanError> {
+        let offset_bytes = offset_bytes.offset_bytes();
+        let length_bytes = length_bytes.length_bytes();
+        let transfer_size_bytes = transfer_size_bytes.size_bytes() as u64;
         if transfer_size_bytes == 0 {
             return Err(SpanError::ZeroTransferSize);
         }
@@ -125,13 +142,21 @@ impl Span {
     /// # Examples
     ///
     /// ```
-    /// use globally_unique_id_partition_table::SpanError;
+    /// use globally_unique_id_partition_table::{BlockSize, ByteLength, ByteOffset, SpanError};
     /// use globally_unique_id_partition_table::span::Span;
-    /// let span = Span::covering(2 * 512, 16384, 4096)?;
-    /// assert_eq!(span.buffer_size_bytes(4096)?, 20480);
+    /// let span = Span::covering(
+    ///     ByteOffset::new(2 * 512),
+    ///     ByteLength::new(16384),
+    ///     BlockSize::new(4096),
+    /// )?;
+    /// assert_eq!(span.buffer_size_bytes(BlockSize::new(4096))?, 20480);
     /// # Ok::<(), SpanError>(())
     /// ```
-    pub const fn buffer_size_bytes(&self, transfer_size_bytes: u64) -> Result<usize, SpanError> {
+    pub const fn buffer_size_bytes(
+        &self,
+        transfer_size_bytes: BlockSize,
+    ) -> Result<usize, SpanError> {
+        let transfer_size_bytes = transfer_size_bytes.size_bytes() as u64;
         if transfer_size_bytes == 0 {
             return Err(SpanError::ZeroTransferSize);
         }
@@ -147,6 +172,18 @@ impl Span {
 mod tests {
     use super::*;
 
+    fn byte_offset(n: u64) -> ByteOffset {
+        ByteOffset::new(n)
+    }
+
+    fn byte_length(n: u64) -> ByteLength {
+        ByteLength::new(n)
+    }
+
+    fn block_size(n: u64) -> BlockSize {
+        BlockSize::new(n as usize)
+    }
+
     /// The three reads a GPT reader makes on a typical test disk: a 64 MiB disk, 512-byte logical
     /// blocks, fetched in 4096-byte filesystem blocks.
     #[test]
@@ -155,23 +192,29 @@ mod tests {
         const BLOCKS: u64 = 131_072; // 64 MiB of 512-byte blocks
 
         // The protective MBR and the primary header both live in transfer block 0.
-        let s = Span::covering(0, 512, T).unwrap();
+        let s = Span::covering(byte_offset(0), byte_length(512), block_size(T)).unwrap();
         assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 0));
-        let s = Span::covering(512, 512, T).unwrap();
+        let s = Span::covering(byte_offset(512), byte_length(512), block_size(T)).unwrap();
         assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 512));
 
         // The primary entry array: LBA 2, 16 KiB. It starts 1024 bytes into block 0 and ends
         // 17408 bytes in, so five blocks (20480 bytes) cover it.
-        let array = Span::covering(2 * 512, 16384, T).unwrap();
+        let array =
+            Span::covering(byte_offset(2 * 512), byte_length(16384), block_size(T)).unwrap();
         assert_eq!(
             (array.first_block(), array.blocks(), array.offset()),
             (0, 5, 1024)
         );
-        assert_eq!(array.buffer_size_bytes(T), Ok(20480));
+        assert_eq!(array.buffer_size_bytes(block_size(T)), Ok(20480));
 
         // The backup half: 33 logical blocks (array and header) ending on the disk's last block,
         // which does not begin on a transfer boundary.
-        let backup = Span::covering((BLOCKS - 33) * 512, 33 * 512, T).unwrap();
+        let backup = Span::covering(
+            byte_offset((BLOCKS - 33) * 512),
+            byte_length(33 * 512),
+            block_size(T),
+        )
+        .unwrap();
         assert_eq!(backup.first_block(), (BLOCKS - 33) * 512 / T);
         assert_eq!(backup.offset(), ((BLOCKS - 33) * 512 % T) as usize);
         // The last byte of the disk is inside the run.
@@ -186,7 +229,12 @@ mod tests {
         for transfer_size_bytes in [512u64, 1024, 4096] {
             for byte_offset in [0u64, 1, 511, 512, 4095, 4096, 4097, 1 << 20, (1 << 20) + 7] {
                 for len in [1u64, 2, 511, 512, 513, 4096, 16384, 16896] {
-                    let s = Span::covering(byte_offset, len, transfer_size_bytes).unwrap();
+                    let s = Span::covering(
+                        ByteOffset::new(byte_offset),
+                        ByteLength::new(len),
+                        BlockSize::new(transfer_size_bytes as usize),
+                    )
+                    .unwrap();
                     let start = s.first_block() * transfer_size_bytes;
                     let end = start + s.blocks() * transfer_size_bytes;
                     assert!(start <= byte_offset, "{s:?} starts after the range");
@@ -209,24 +257,28 @@ mod tests {
     #[test]
     fn the_refusals() {
         assert_eq!(
-            Span::covering(0, 512, 0),
+            Span::covering(byte_offset(0), byte_length(512), block_size(0)),
             Err(SpanError::ZeroTransferSize),
             "a zero transfer unit"
         );
         assert_eq!(
-            Span::covering(0, 0, 4096),
+            Span::covering(byte_offset(0), byte_length(0), block_size(4096)),
             Err(SpanError::ZeroLength),
             "a zero-length read"
         );
         assert_eq!(
-            Span::covering(u64::MAX, u64::MAX, 4096),
+            Span::covering(
+                byte_offset(u64::MAX),
+                byte_length(u64::MAX),
+                block_size(4096)
+            ),
             Err(SpanError::RangeOverflow),
             "a range that leaves the disk's address space",
         );
         // A read of the very last byte a u64 can name is still fine.
-        assert!(Span::covering(u64::MAX, 1, 4096).is_ok());
+        assert!(Span::covering(byte_offset(u64::MAX), byte_length(1), block_size(4096)).is_ok());
         assert_eq!(
-            Span::covering(0, 1, 0).unwrap_err(),
+            Span::covering(byte_offset(0), byte_length(1), block_size(0)).unwrap_err(),
             SpanError::ZeroTransferSize
         );
     }

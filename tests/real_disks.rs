@@ -9,7 +9,7 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    BackupMismatchError, Entry, Error, MasterBootRecordError, PartitionTable, entry,
+    BackupMismatchError, BlockSize, Entry, Error, MasterBootRecordError, PartitionTable, entry,
 };
 use uuid::Uuid;
 
@@ -21,6 +21,10 @@ const APPLE_TAIL: &[u8] = include_bytes!("fixtures/apple-64m.tail");
 const BLOCK: usize = 512;
 /// 64 MiB of 512-byte blocks. Both fixtures are this size.
 const BLOCKS: u64 = 131_072;
+
+fn block_size(n: usize) -> BlockSize {
+    BlockSize::new(n)
+}
 
 /// The primary header block and the whole primary entry array, out of a `.head` fixture.
 fn primary(head: &[u8]) -> (&[u8], &[u8]) {
@@ -45,7 +49,7 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     let (header, array) = primary(SGDISK_HEAD);
     let table = PartitionTable::parse(header, array).expect("sgdisk writes a valid GPT");
 
-    assert_eq!(table.logical_block_size_bytes(), BLOCK);
+    assert_eq!(table.logical_block_size_bytes().size_bytes(), BLOCK);
     assert_eq!(table.block_count(), BLOCKS);
     assert_eq!(
         table.disk_guid(),
@@ -54,25 +58,56 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     );
     assert_eq!(table.entry_count(), 128);
     assert_eq!(
-        table.first_usable_logical_block_address(),
+        table
+            .first_usable_logical_block_address()
+            .logical_block_address(),
         34,
         "1 MBR + 1 header + 32 array"
     );
-    assert_eq!(table.last_usable_logical_block_address(), BLOCKS - 34);
-    assert_eq!(table.primary_entry_array_logical_block_address(), 2);
     assert_eq!(
-        table.backup_entry_array_logical_block_address(),
+        table
+            .last_usable_logical_block_address()
+            .logical_block_address(),
+        BLOCKS - 34
+    );
+    assert_eq!(
+        table
+            .primary_entry_array_logical_block_address()
+            .logical_block_address(),
+        2
+    );
+    assert_eq!(
+        table
+            .backup_entry_array_logical_block_address()
+            .logical_block_address(),
         BLOCKS - 33
     );
-    assert_eq!(table.backup_header_logical_block_address(), BLOCKS - 1);
+    assert_eq!(
+        table
+            .backup_header_logical_block_address()
+            .logical_block_address(),
+        BLOCKS - 1
+    );
 
     let parts: Vec<_> = table.partitions().collect();
     assert_eq!(parts.len(), 3);
 
     assert_eq!(parts[0].0, 0, "sgdisk partition 1 is array index 0");
     assert_eq!(parts[0].1.type_guid(), types::EFI_SYSTEM);
-    assert_eq!(parts[0].1.first_logical_block_address(), 2048);
-    assert_eq!(parts[0].1.last_logical_block_address(), 10239);
+    assert_eq!(
+        parts[0]
+            .1
+            .first_logical_block_address()
+            .logical_block_address(),
+        2048
+    );
+    assert_eq!(
+        parts[0]
+            .1
+            .last_logical_block_address()
+            .logical_block_address(),
+        10239
+    );
     assert_eq!(parts[0].1.blocks(), Ok(8192), "4 MiB");
     assert_eq!(name_of(&parts[0].1), "EFI system");
 
@@ -93,8 +128,13 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     // what is recognized.
     assert_eq!(name_of(&parts[2].1), "cricker data");
     assert_eq!(
-        parts[2].1.last_logical_block_address(),
-        table.last_usable_logical_block_address()
+        parts[2]
+            .1
+            .last_logical_block_address()
+            .logical_block_address(),
+        table
+            .last_usable_logical_block_address()
+            .logical_block_address()
     );
 }
 
@@ -123,8 +163,18 @@ fn macos_writes_a_table_we_accept_whole() {
     // Same geometry as sgdisk's, independently arrived at. 128 entries at 128 bytes is not in the
     // spec as a requirement, it is just what everybody does, and these two disks agree on it.
     assert_eq!(table.entry_count(), 128);
-    assert_eq!(table.first_usable_logical_block_address(), 34);
-    assert_eq!(table.last_usable_logical_block_address(), BLOCKS - 34);
+    assert_eq!(
+        table
+            .first_usable_logical_block_address()
+            .logical_block_address(),
+        34
+    );
+    assert_eq!(
+        table
+            .last_usable_logical_block_address()
+            .logical_block_address(),
+        BLOCKS - 34
+    );
 
     let parts: Vec<_> = table.partitions().collect();
     assert_eq!(parts.len(), 2);
@@ -226,7 +276,7 @@ fn creating_the_same_table_from_scratch_matches_sgdisk_byte_for_byte() {
     let mut rebuilt_array = [0u8; globally_unique_id_partition_table::ENTRY_ARRAY_BYTES];
     let rebuilt = PartitionTable::create(
         original.disk_guid(),
-        BLOCK,
+        block_size(BLOCK),
         original.block_count(),
         &parts,
         &mut rebuilt_array,
@@ -234,16 +284,28 @@ fn creating_the_same_table_from_scratch_matches_sgdisk_byte_for_byte() {
     .unwrap();
 
     assert_eq!(
-        rebuilt.first_usable_logical_block_address(),
-        original.first_usable_logical_block_address()
+        rebuilt
+            .first_usable_logical_block_address()
+            .logical_block_address(),
+        original
+            .first_usable_logical_block_address()
+            .logical_block_address()
     );
     assert_eq!(
-        rebuilt.last_usable_logical_block_address(),
-        original.last_usable_logical_block_address()
+        rebuilt
+            .last_usable_logical_block_address()
+            .logical_block_address(),
+        original
+            .last_usable_logical_block_address()
+            .logical_block_address()
     );
     assert_eq!(
-        rebuilt.backup_entry_array_logical_block_address(),
-        original.backup_entry_array_logical_block_address()
+        rebuilt
+            .backup_entry_array_logical_block_address()
+            .logical_block_address(),
+        original
+            .backup_entry_array_logical_block_address()
+            .logical_block_address()
     );
     assert_eq!(rebuilt.entry_array(), original.entry_array());
 
@@ -530,7 +592,12 @@ fn the_backup_alone_restores_the_primary_byte_for_byte() {
     table.write_primary_header(&mut restored).unwrap();
     assert_eq!(&restored[..], header_block, "the primary header, restored");
     assert_eq!(table.entry_array(), original.entry_array());
-    assert_eq!(table.primary_entry_array_logical_block_address(), 2);
+    assert_eq!(
+        table
+            .primary_entry_array_logical_block_address()
+            .logical_block_address(),
+        2
+    );
     assert_eq!(table.partitions().count(), 3);
     table
         .check_backup(backup_header_block, backup_array)
@@ -546,9 +613,9 @@ fn parse_backup_refuses_a_primary_a_wrong_size_and_a_damaged_array() {
     assert!(matches!(
         PartitionTable::parse_backup(header_block, array, BLOCKS),
         Err(Error::NotBackup {
-            claimed_block: 1,
+            claimed_block,
             ..
-        })
+        }) if claimed_block.logical_block_address() == 1
     ));
     assert!(matches!(
         PartitionTable::parse_backup(backup_header_block, backup_array, BLOCKS + 1),

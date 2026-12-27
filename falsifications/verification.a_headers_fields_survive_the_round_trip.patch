@@ -5,17 +5,17 @@ blocks gets a header that decodes with a smaller usable range than it was built 
 
 Expected to fail: the harness's `assert_eq!(Header::decode_fields(&block), header)`.
 
-Region: 1 src/header.rs Header::encode_fields sha256:7592720e16f6c83828e159134ec754ea1cdcc4dd67f69f856299d44deb637654
+Region: 1 src/header.rs Header::encode_fields sha256:0cda20c7bea0a4e65765358e90539250a1bcd92561396dac5fb0cd280a72571a
 
 diff --git a/src/header.rs b/src/header.rs
 --- a/src/header.rs
 +++ b/src/header.rs
-@@ -239,7 +239,7 @@
-         put64(
+@@ -345,7 +345,7 @@
              block,
              at::LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
--            self.last_usable_logical_block_address,
-+            self.last_usable_logical_block_address as u32 as u64,
+             self.last_usable_logical_block_address
+-                .logical_block_address(),
++                .logical_block_address() as u32 as u64,
          );
          block[at::DISK_GUID..at::DISK_GUID + 16].copy_from_slice(&guid::to_disk(self.disk_guid));
          put64(

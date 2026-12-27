@@ -1,5 +1,5 @@
 use crate::guid::types;
-use crate::{ENTRY_ARRAY_BYTES, Entry, PartitionTable, Uuid};
+use crate::{BlockSize, ENTRY_ARRAY_BYTES, Entry, LogicalBlockAddress, PartitionTable, Uuid};
 
 /// A 64 MiB, 512-byte-block disk carrying one data partition, as a contiguous
 /// buffer: logical block 0 is at offset 0, so slicing by the block number times 512 gets any block.
@@ -12,14 +12,14 @@ pub fn sample_disk() -> [u8; 512 * 34] {
     let part = Entry::new(
         types::LINUX_FILESYSTEM,
         Uuid::from_bytes([0x11; 16]),
-        2048,
-        131_038,
+        LogicalBlockAddress::new(2048),
+        LogicalBlockAddress::new(131_038),
     )
     .with_name("data")
     .expect("four characters fit");
     let table = PartitionTable::create(
         Uuid::from_bytes([0x22; 16]),
-        512,
+        BlockSize::new(512),
         131_072,
         &[part],
         &mut array,

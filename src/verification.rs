@@ -87,12 +87,12 @@ fn a_guid_survives_the_on_disk_layout() {
 #[kani::unwind(513)]
 fn a_headers_fields_survive_the_round_trip() {
     let header = Header {
-        my_logical_block_address: kani::any(),
-        alternate_logical_block_address: kani::any(),
-        first_usable_logical_block_address: kani::any(),
-        last_usable_logical_block_address: kani::any(),
+        my_logical_block_address: LogicalBlockAddress::new(kani::any()),
+        alternate_logical_block_address: LogicalBlockAddress::new(kani::any()),
+        first_usable_logical_block_address: LogicalBlockAddress::new(kani::any()),
+        last_usable_logical_block_address: LogicalBlockAddress::new(kani::any()),
         disk_guid: Uuid::from_bytes(kani::any()),
-        entry_array_logical_block_address: kani::any(),
+        entry_array_logical_block_address: LogicalBlockAddress::new(kani::any()),
         entry_count: kani::any(),
         entry_size_bytes: kani::any(),
         entry_array_crc: kani::any(),
@@ -132,14 +132,14 @@ fn overlap_is_exactly_sharing_a_block() {
     let a = Entry::new(
         types::LINUX_FILESYSTEM,
         Uuid::nil(),
-        kani::any(),
-        kani::any(),
+        LogicalBlockAddress::new(kani::any()),
+        LogicalBlockAddress::new(kani::any()),
     );
     let b = Entry::new(
         types::LINUX_FILESYSTEM,
         Uuid::nil(),
-        kani::any(),
-        kani::any(),
+        LogicalBlockAddress::new(kani::any()),
+        LogicalBlockAddress::new(kani::any()),
     );
     kani::assume(
         a.first_logical_block_address <= a.last_logical_block_address
@@ -173,15 +173,15 @@ fn create_never_lays_out_a_table_parse_would_reject() {
     let part = Entry::new(
         types::LINUX_FILESYSTEM,
         Uuid::from_bytes([7; 16]),
-        kani::any(),
-        kani::any(),
+        LogicalBlockAddress::new(kani::any()),
+        LogicalBlockAddress::new(kani::any()),
     );
     let blocks: u64 = kani::any();
 
     let mut array = [0u8; entry::ENTRY_BYTES];
     let Ok(table) = PartitionTable::create(
         Uuid::from_bytes([3; 16]),
-        MINIMUM_BLOCK_BYTES,
+        BlockSize::new(MINIMUM_BLOCK_BYTES),
         blocks,
         &[part],
         &mut array,
@@ -201,8 +201,14 @@ fn create_never_lays_out_a_table_parse_would_reject() {
     // order.
     assert!(h.first_usable_logical_block_address <= h.last_usable_logical_block_address);
     assert!(h.entry_array_logical_block_address > PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS);
-    assert!(h.entry_array_logical_block_address + span <= h.first_usable_logical_block_address);
-    assert!(h.last_usable_logical_block_address + span < h.alternate_logical_block_address);
+    assert!(
+        h.entry_array_logical_block_address.logical_block_address() + span
+            <= h.first_usable_logical_block_address.logical_block_address()
+    );
+    assert!(
+        h.last_usable_logical_block_address.logical_block_address() + span
+            < h.alternate_logical_block_address.logical_block_address()
+    );
 
     // And the partition it was given is inside the usable range it chose, or create refused.
     assert!(part.first_logical_block_address >= h.first_usable_logical_block_address);
@@ -212,8 +218,13 @@ fn create_never_lays_out_a_table_parse_would_reject() {
     // The backup table lands exactly below the backup header, which is what check_backup
     // compares the backup's own entry_array_logical_block_address against.
     assert_eq!(
-        table.backup_entry_array_logical_block_address() + span,
-        table.backup_header_logical_block_address()
+        table
+            .backup_entry_array_logical_block_address()
+            .logical_block_address()
+            + span,
+        table
+            .backup_header_logical_block_address()
+            .logical_block_address()
     );
 }
 
@@ -228,15 +239,15 @@ fn an_entries_block_count_never_panics_and_is_exact() {
     let entry = Entry::new(
         types::LINUX_FILESYSTEM,
         Uuid::nil(),
-        kani::any(),
-        kani::any(),
+        LogicalBlockAddress::new(kani::any()),
+        LogicalBlockAddress::new(kani::any()),
     );
-    if entry.last_logical_block_address < entry.first_logical_block_address {
+    let first = entry.first_logical_block_address.logical_block_address();
+    let last = entry.last_logical_block_address.logical_block_address();
+    if last < first {
         assert_eq!(entry.blocks(), Err(EntryRangeError::EndsBeforeStart));
     } else {
-        let wide = u128::from(entry.last_logical_block_address)
-            - u128::from(entry.first_logical_block_address)
-            + 1;
+        let wide = u128::from(last) - u128::from(first) + 1;
         match u64::try_from(wide) {
             Ok(count) => assert_eq!(entry.blocks(), Ok(count)),
             Err(_) => assert_eq!(entry.blocks(), Err(EntryRangeError::SizeOverflow)),
@@ -258,13 +269,18 @@ fn an_entries_block_count_never_panics_and_is_exact() {
 /// Falsification: replayable `falsifications/verification.a_backup_header_restores_the_table_it_was_written_from.patch`
 #[kani::proof]
 fn a_backup_header_restores_the_table_it_was_written_from() {
-    let part = Entry::new(types::LINUX_FILESYSTEM, Uuid::from_bytes([7; 16]), 3, 3);
+    let part = Entry::new(
+        types::LINUX_FILESYSTEM,
+        Uuid::from_bytes([7; 16]),
+        LogicalBlockAddress::new(3),
+        LogicalBlockAddress::new(3),
+    );
     let blocks: u64 = kani::any();
 
     let mut array = [0u8; entry::ENTRY_BYTES];
     let Ok(table) = PartitionTable::create(
         Uuid::from_bytes([3; 16]),
-        MINIMUM_BLOCK_BYTES,
+        BlockSize::new(MINIMUM_BLOCK_BYTES),
         blocks,
         &[part],
         &mut array,
@@ -274,12 +290,23 @@ fn a_backup_header_restores_the_table_it_was_written_from() {
 
     let backup = table.backup_header();
     let last = blocks - 1;
-    assert_eq!(backup.my_logical_block_address, last);
-    assert_eq!(backup.alternate_logical_block_address, 1);
+    assert_eq!(
+        backup.my_logical_block_address.logical_block_address(),
+        last
+    );
+    assert_eq!(
+        backup
+            .alternate_logical_block_address
+            .logical_block_address(),
+        1
+    );
     assert!(backup.entry_array_logical_block_address > backup.last_usable_logical_block_address);
     assert!(
-        u128::from(backup.entry_array_logical_block_address)
-            + u128::from(table.entry_array_blocks())
+        u128::from(
+            backup
+                .entry_array_logical_block_address
+                .logical_block_address()
+        ) + u128::from(table.entry_array_blocks())
             <= u128::from(last)
     );
     assert_eq!(table::primary_from_backup(backup, last), *table.header());
@@ -358,7 +385,11 @@ fn a_span_contains_what_was_asked_for_at(transfer_size_bytes: u64) {
     let len: u64 = kani::any();
     let wanted_end = u128::from(byte_offset) + u128::from(len);
     let t = u128::from(transfer_size_bytes);
-    match span::Span::covering(byte_offset, len, transfer_size_bytes) {
+    match span::Span::covering(
+        ByteOffset::new(byte_offset),
+        ByteLength::new(len),
+        BlockSize::new(transfer_size_bytes as usize),
+    ) {
         Ok(s) => {
             let start = u128::from(s.first_block()) * t;
             let end = start + u128::from(s.blocks()) * t;
@@ -388,7 +419,12 @@ fn a_span_contains_what_was_asked_for_at(transfer_size_bytes: u64) {
 #[kani::proof]
 #[kani::unwind(37)]
 fn a_name_always_decodes_into_its_documented_buffer() {
-    let mut entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 3, 3);
+    let mut entry = Entry::new(
+        types::LINUX_FILESYSTEM,
+        Uuid::nil(),
+        LogicalBlockAddress::new(3),
+        LogicalBlockAddress::new(3),
+    );
     entry.name = kani::any();
     let mut out = [0u8; 4 * entry::NAME_UNITS];
     let written = entry.name_utf8(&mut out);
@@ -455,7 +491,7 @@ fn either_answer(_entries: &[u8], _entry_bytes: usize, _header: &Header) -> Resu
     } else {
         Err(Error::PartitionRange {
             index: 0,
-            offset: 0,
+            offset: ByteOffset::new(0),
         })
     }
 }
@@ -481,10 +517,16 @@ fn the_table_checks_are_total_on_one_entry() {
     header.entry_count = 1;
     header.entry_size_bytes = entry::ENTRY_BYTES_U32;
     let array: [u8; entry::ENTRY_BYTES] = kani::any();
-    if let Ok(table) = PartitionTable::checked(header, &array, MINIMUM_BLOCK_BYTES) {
+    if let Ok(table) = PartitionTable::checked(header, &array, BlockSize::new(MINIMUM_BLOCK_BYTES))
+    {
         assert!(
-            table.primary_entry_array_logical_block_address() + table.entry_array_blocks()
-                <= table.first_usable_logical_block_address()
+            table
+                .primary_entry_array_logical_block_address()
+                .logical_block_address()
+                + table.entry_array_blocks()
+                <= table
+                    .first_usable_logical_block_address()
+                    .logical_block_address()
         );
         assert!(
             table.last_usable_logical_block_address()

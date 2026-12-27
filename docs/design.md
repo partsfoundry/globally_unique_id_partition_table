@@ -260,6 +260,11 @@ pair of functions instead of arithmetic repeated at each call site.
 write and its check belong to the crate of the same name; this module applies them to the first 512
 bytes of a block that may be larger.
 
+**Units are types.** A logical block address, a block size, a byte offset and a byte length are
+distinct wrappers around the underlying integer (`LogicalBlockAddress`, `BlockSize`, `ByteOffset`
+and `ByteLength`). Passing one where another belongs does not compile, rather than reading the
+wrong bytes or rejecting a good table.
+
 ## What the crate does not do
 
 - **No I/O, by design.** Somebody still has to read block 1. That belongs to the caller, which owns
