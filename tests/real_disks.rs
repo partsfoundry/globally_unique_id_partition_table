@@ -389,7 +389,7 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
                     b,
                     MY_LOGICAL_BLOCK_ADDRESS,
                     get_u64(b, MY_LOGICAL_BLOCK_ADDRESS) + 1,
-                )
+                );
             },
             BackupMismatchError::MyLogicalBlockAddress,
         ),
@@ -399,7 +399,7 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
                     b,
                     ALTERNATE_LOGICAL_BLOCK_ADDRESS,
                     get_u64(b, ALTERNATE_LOGICAL_BLOCK_ADDRESS) + 1,
-                )
+                );
             },
             BackupMismatchError::AlternateLogicalBlockAddress,
         ),
@@ -413,7 +413,7 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
                     b,
                     LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
                     get_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS) - 1,
-                )
+                );
             },
             BackupMismatchError::LastUsableLogicalBlockAddress,
         ),

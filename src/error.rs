@@ -171,7 +171,9 @@ pub enum Error {
     },
     /// The disk has no blocks at all.
     ZeroBlockCount,
-    /// The table's address arithmetic overflows.
+    /// (`AddressOverflow`, the UEFI specification section 5.3): the table's address arithmetic
+    /// overflows.
+    #[doc(alias = "address arithmetic overflow")]
     AddressOverflow,
     /// The primary entry array sits at or below the header at LBA 1.
     EntryArrayAtOrBelowHeader,
@@ -391,8 +393,9 @@ pub enum EntryRangeError {
 #[doc(alias = "MBR")]
 pub use ::master_boot_record::protective::ValidateError as MasterBootRecordError;
 
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Error {
+    /// Format the block-size, header and entry-array refusals.
+    fn fmt_table(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Error::BlockSizeTooSmall { size_bytes } => {
                 write!(f, "logical block size {size_bytes} is under 512 bytes")
@@ -469,6 +472,13 @@ impl core::fmt::Display for Error {
                     "entry array CRC {stored:#010x}, computed {computed:#010x}"
                 )
             }
+            _ => unreachable!("fmt_table was called for another variant"),
+        }
+    }
+
+    /// Format the geometry, partition and wrapped refusals.
+    fn fmt_geometry(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
             Error::NotPrimary {
                 my_logical_block_address,
             } => {
@@ -554,6 +564,34 @@ impl core::fmt::Display for Error {
                     "{supplied_partitions} partitions, room for {maximum_entries}"
                 )
             }
+            _ => unreachable!("fmt_geometry was called for another variant"),
+        }
+    }
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Error::BlockSizeTooSmall { .. }
+            | Error::BlockSizeTooLarge { .. }
+            | Error::BlockSizeNotPowerOfTwo { .. }
+            | Error::Signature
+            | Error::Revision { .. }
+            | Error::HeaderSizeTooSmall { .. }
+            | Error::HeaderSizePastBlock { .. }
+            | Error::ReservedNotZero
+            | Error::BlockTailNotZero
+            | Error::HeaderCrc { .. }
+            | Error::EntrySizeTooSmall { .. }
+            | Error::EntrySizeNotMultipleOfEight { .. }
+            | Error::ZeroEntryCount
+            | Error::EntryCountOverflow { .. }
+            | Error::EntryArrayTruncated { .. }
+            | Error::EntryArrayTooShort { .. }
+            | Error::EntryArrayNotWholeEntry { .. }
+            | Error::EntryArrayTooManyEntries { .. }
+            | Error::EntryArrayCrc { .. } => self.fmt_table(f),
+            _ => self.fmt_geometry(f),
         }
     }
 }

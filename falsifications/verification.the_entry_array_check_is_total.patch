@@ -7,19 +7,17 @@ a 128-byte entry past the end of the array it was given.
 Expected to fail: the assertion that an accepted array is one 128-byte entry, on a header that
 declares one entry of 8 bytes.
 
-Region: 1 src/table.rs check_entry_array sha256:71e4c0399c352fc5d325d6bd5952f3fbd41071307d61af305239f8b989c4b061
+Region: 1 src/table.rs check_entry_array sha256:aba4960c005e3c4d24355d90fe5b42c1ac2710666749213146acb468dcc12b6d
 
 diff --git a/src/table.rs b/src/table.rs
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -536,9 +536,7 @@
-     header: &Header,
-     supplied: &'a [u8],
+@@ -733,8 +733,3 @@
  ) -> Result<&'a [u8], Error> {
--    if header.entry_size_bytes < entry::ENTRY_BYTES_U32
--        || !header.entry_size_bytes.is_multiple_of(8)
--    {
-+    if !header.entry_size_bytes.is_multiple_of(8) {
-         return Err(Error::EntryBytes(header.entry_size_bytes));
-     }
-     if header.entry_count == 0 {
+-    if header.entry_size_bytes < entry::ENTRY_BYTES_U32 {
+-        return Err(Error::EntrySizeTooSmall {
+-            size_bytes: header.entry_size_bytes,
+-        });
+-    }
+     if !header.entry_size_bytes.is_multiple_of(8) {
+         return Err(Error::EntrySizeNotMultipleOfEight {

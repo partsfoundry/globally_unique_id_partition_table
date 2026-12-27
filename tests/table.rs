@@ -758,6 +758,17 @@ fn a_disk_with_no_room_for_the_backup_is_refused() {
         .err(),
         Some(Error::DiskShorterThanBackup)
     );
+    // Exactly the backup array and header: there are blocks enough for the backup, and no usable
+    // range fits.
+    assert_eq!(
+        parse_patched(|b| {
+            set_u64(b, ALTERNATE_LOGICAL_BLOCK_ADDRESS, 32);
+            set_u64(b, FIRST_USABLE_LOGICAL_BLOCK_ADDRESS, PRIMARY_END);
+            set_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS, PRIMARY_END);
+        })
+        .err(),
+        Some(Error::UsableRangeReachesBackup)
+    );
 }
 
 /// The bug the mutation run found: `block_count - backup_reserved` is the backup array's first

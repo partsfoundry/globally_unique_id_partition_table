@@ -6,17 +6,19 @@ own writer just made.
 
 Expected to fail: the harness's `assert!(h.last_usable_logical_block_address + span < h.alternate_logical_block_address)`.
 
-Region: 1 src/table.rs PartitionTable::create sha256:cae078725f971cb7e0513246eacc55bd4e70ae8f4e35c50cfe9b7f78ed905464
+Region: 1 src/table.rs PartitionTable::create sha256:476d91e9591136e93746717275fb7cf221488a170dbb601f8ba9e74ff443923e
 
 diff --git a/src/table.rs b/src/table.rs
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -263,7 +263,7 @@
-                 need,
+@@ -327,9 +327,9 @@
+         if block_count < need {
+             return Err(Error::DiskTooSmall {
+                 blocks: block_count,
+                 needed_blocks: need,
              });
          }
 -        let last_usable = block_count - array_blocks - 2;
 +        let last_usable = block_count - array_blocks - 1;
  
          entry_array.fill(0);
-         for (i, part) in partitions.iter().enumerate() {
