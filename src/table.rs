@@ -160,7 +160,9 @@ impl<'a> PartitionTable<'a> {
             });
         }
         if backup.alternate_logical_block_address != PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
-            return Err(Error::Backup(BackupMismatch::AlternateLogicalBlockAddress));
+            return Err(Error::Backup(
+                BackupMismatchError::AlternateLogicalBlockAddress,
+            ));
         }
         check_entry_array(&backup, backup_entries)?;
         let array_blocks = array_blocks(&backup, logical_block_size_bytes)?;
@@ -403,38 +405,38 @@ impl<'a> PartitionTable<'a> {
         }
         let backup = Header::decode(backup_block)?;
 
-        let mismatch = |m: BackupMismatch| Err(Error::Backup(m));
+        let mismatch = |m: BackupMismatchError| Err(Error::Backup(m));
         if backup.my_logical_block_address != self.header.alternate_logical_block_address {
-            return mismatch(BackupMismatch::MyLogicalBlockAddress);
+            return mismatch(BackupMismatchError::MyLogicalBlockAddress);
         }
         if backup.alternate_logical_block_address != self.header.my_logical_block_address {
-            return mismatch(BackupMismatch::AlternateLogicalBlockAddress);
+            return mismatch(BackupMismatchError::AlternateLogicalBlockAddress);
         }
         if backup.disk_guid != self.header.disk_guid {
-            return mismatch(BackupMismatch::DiskGuid);
+            return mismatch(BackupMismatchError::DiskGuid);
         }
         if backup.first_usable_logical_block_address
             != self.header.first_usable_logical_block_address
         {
-            return mismatch(BackupMismatch::FirstUsableLogicalBlockAddress);
+            return mismatch(BackupMismatchError::FirstUsableLogicalBlockAddress);
         }
         if backup.last_usable_logical_block_address != self.header.last_usable_logical_block_address
         {
-            return mismatch(BackupMismatch::LastUsableLogicalBlockAddress);
+            return mismatch(BackupMismatchError::LastUsableLogicalBlockAddress);
         }
         if backup.entry_count != self.header.entry_count {
-            return mismatch(BackupMismatch::EntryCount);
+            return mismatch(BackupMismatchError::EntryCount);
         }
         if backup.entry_size_bytes != self.header.entry_size_bytes {
-            return mismatch(BackupMismatch::EntryBytes);
+            return mismatch(BackupMismatchError::EntrySize);
         }
         if backup.entry_array_crc != self.header.entry_array_crc {
-            return mismatch(BackupMismatch::EntryArrayCrc);
+            return mismatch(BackupMismatchError::EntryArrayCrc);
         }
         if backup.entry_array_logical_block_address
             != self.backup_entry_array_logical_block_address()
         {
-            return mismatch(BackupMismatch::EntryArrayLogicalBlockAddress);
+            return mismatch(BackupMismatchError::EntryArrayLogicalBlockAddress);
         }
 
         // Validates the bytes the caller actually read, which is the point: the field comparison

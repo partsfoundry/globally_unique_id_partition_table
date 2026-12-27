@@ -215,7 +215,7 @@ pub enum Error {
         offset: usize,
     },
     /// The backup header disagrees with the primary about something they must agree on.
-    Backup(BackupMismatch),
+    Backup(BackupMismatchError),
     /// The protective MBR at LBA 0 is wrong. See [`MasterBootRecordError`].
     ///
     /// Name: ratified 2026-11-20.
@@ -290,9 +290,11 @@ pub enum EntryNameBufferError {
 /// them was written by something that did not update the other. That is usually a resize or a
 /// clone-to-a-different-disk, and it is exactly the state where guessing which copy is right does
 /// real damage.
+///
+/// Name: ratified 2026-12-27.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
-pub enum BackupMismatch {
+pub enum BackupMismatchError {
     /// The backup does not think it lives where the primary says it does.
     ///
     /// Name: ratified 2026-11-20.
@@ -318,7 +320,9 @@ pub enum BackupMismatch {
     /// `NumberOfPartitionEntries` differs.
     EntryCount,
     /// `SizeOfPartitionEntry` differs.
-    EntryBytes,
+    ///
+    /// Name: ratified 2026-12-27.
+    EntrySize,
     /// The two copies of the entry array are not the same array.
     EntryArrayCrc,
     /// The backup's array is not immediately below the backup header, where it must be.
@@ -530,8 +534,8 @@ impl core::fmt::Display for Error {
                     "partitions {first} and {second} overlap at byte offset {offset}"
                 )
             }
-            Error::Backup(m) => write!(f, "the backup header disagrees about {m}"),
-            Error::MasterBootRecord(p) => write!(f, "the protective MBR is wrong: {p}"),
+            Error::Backup(_) => f.write_str("the backup header disagrees with the primary"),
+            Error::MasterBootRecord(_) => f.write_str("the protective MBR is wrong"),
             Error::DiskTooSmall {
                 blocks,
                 needed_blocks,
@@ -554,7 +558,15 @@ impl core::fmt::Display for Error {
     }
 }
 
-impl core::error::Error for Error {}
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Error::Backup(m) => Some(m),
+            Error::MasterBootRecord(p) => Some(p),
+            _ => None,
+        }
+    }
+}
 
 impl core::fmt::Display for DiskSizeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -619,21 +631,35 @@ impl core::fmt::Display for EntryRangeError {
 
 impl core::error::Error for EntryRangeError {}
 
-impl core::fmt::Display for BackupMismatch {
+impl core::fmt::Display for BackupMismatchError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            BackupMismatch::MyLogicalBlockAddress => "its MyLBA field",
-            BackupMismatch::AlternateLogicalBlockAddress => "its AlternateLBA field",
-            BackupMismatch::DiskGuid => "the disk GUID",
-            BackupMismatch::FirstUsableLogicalBlockAddress => "FirstUsableLBA",
-            BackupMismatch::LastUsableLogicalBlockAddress => "LastUsableLBA",
-            BackupMismatch::EntryCount => "NumberOfPartitionEntries",
-            BackupMismatch::EntryBytes => "SizeOfPartitionEntry",
-            BackupMismatch::EntryArrayCrc => "the entry array's CRC",
-            BackupMismatch::EntryArrayLogicalBlockAddress => "where its entry array lives",
+            BackupMismatchError::MyLogicalBlockAddress => "the backup header has a different MyLBA",
+            BackupMismatchError::AlternateLogicalBlockAddress => {
+                "the backup header has a different AlternateLBA"
+            }
+            BackupMismatchError::DiskGuid => "the backup header has a different disk GUID",
+            BackupMismatchError::FirstUsableLogicalBlockAddress => {
+                "the backup header has a different FirstUsableLBA"
+            }
+            BackupMismatchError::LastUsableLogicalBlockAddress => {
+                "the backup header has a different LastUsableLBA"
+            }
+            BackupMismatchError::EntryCount => {
+                "the backup header has a different NumberOfPartitionEntries"
+            }
+            BackupMismatchError::EntrySize => {
+                "the backup header has a different SizeOfPartitionEntry"
+            }
+            BackupMismatchError::EntryArrayCrc => "the backup entry array has a different CRC",
+            BackupMismatchError::EntryArrayLogicalBlockAddress => {
+                "the backup entry array is not immediately below the backup header"
+            }
         })
     }
 }
+
+impl core::error::Error for BackupMismatchError {}
 
 #[cfg(test)]
 mod tests {
@@ -724,7 +750,7 @@ mod tests {
                 second: 1,
                 offset: 2,
             },
-            Error::Backup(BackupMismatch::DiskGuid),
+            Error::Backup(BackupMismatchError::DiskGuid),
             Error::MasterBootRecord(MasterBootRecordError::Signature),
             Error::DiskTooSmall {
                 blocks: 1,
@@ -760,16 +786,17 @@ mod tests {
             device_blocks: 9,
         }]);
         assert_messages_distinct(&[
-            BackupMismatch::MyLogicalBlockAddress,
-            BackupMismatch::AlternateLogicalBlockAddress,
-            BackupMismatch::DiskGuid,
-            BackupMismatch::FirstUsableLogicalBlockAddress,
-            BackupMismatch::LastUsableLogicalBlockAddress,
-            BackupMismatch::EntryCount,
-            BackupMismatch::EntryBytes,
-            BackupMismatch::EntryArrayCrc,
-            BackupMismatch::EntryArrayLogicalBlockAddress,
+            BackupMismatchError::MyLogicalBlockAddress,
+            BackupMismatchError::AlternateLogicalBlockAddress,
+            BackupMismatchError::DiskGuid,
+            BackupMismatchError::FirstUsableLogicalBlockAddress,
+            BackupMismatchError::LastUsableLogicalBlockAddress,
+            BackupMismatchError::EntryCount,
+            BackupMismatchError::EntrySize,
+            BackupMismatchError::EntryArrayCrc,
+            BackupMismatchError::EntryArrayLogicalBlockAddress,
         ]);
+        assert_wrapped_errors_are_chained();
         assert_messages_distinct(&[
             MasterBootRecordError::Signature,
             MasterBootRecordError::NoProtectiveRecord,
@@ -777,5 +804,110 @@ mod tests {
             MasterBootRecordError::StartLogicalBlockAddress(2),
             MasterBootRecordError::SizeBlocks(3),
         ]);
+    }
+
+    /// The two wrapping variants return the wrapped error from `source` and leave its text out of
+    /// their own `Display`; every other variant has no source.
+    fn assert_wrapped_errors_are_chained() {
+        let backup = Error::Backup(BackupMismatchError::DiskGuid);
+        let mbr = Error::MasterBootRecord(MasterBootRecordError::Signature);
+        assert_eq!(
+            core::error::Error::source(&backup).map(ToString::to_string),
+            Some(BackupMismatchError::DiskGuid.to_string())
+        );
+        assert_eq!(
+            core::error::Error::source(&mbr).map(ToString::to_string),
+            Some(MasterBootRecordError::Signature.to_string())
+        );
+        assert!(
+            !backup
+                .to_string()
+                .contains(&BackupMismatchError::DiskGuid.to_string())
+        );
+        assert!(
+            !mbr.to_string()
+                .contains(&MasterBootRecordError::Signature.to_string())
+        );
+        let others = [
+            Error::BlockSizeTooSmall { size_bytes: 100 },
+            Error::BlockSizeTooLarge { size_bytes: 8192 },
+            Error::BlockSizeNotPowerOfTwo { size_bytes: 1000 },
+            Error::Signature,
+            Error::Revision { found: 2 },
+            Error::HeaderSizeTooSmall { size_bytes: 10 },
+            Error::HeaderSizePastBlock { size_bytes: 513 },
+            Error::ReservedNotZero,
+            Error::BlockTailNotZero,
+            Error::HeaderCrc {
+                stored: 1,
+                computed: 2,
+            },
+            Error::EntrySizeTooSmall { size_bytes: 7 },
+            Error::EntrySizeNotMultipleOfEight { size_bytes: 132 },
+            Error::ZeroEntryCount,
+            Error::EntryCountOverflow {
+                entry_count: 0xFFFF_FFFF,
+            },
+            Error::EntryArrayTruncated {
+                needed_bytes: 2,
+                supplied_length_bytes: 1,
+            },
+            Error::EntryArrayTooShort {
+                supplied_length_bytes: 1,
+            },
+            Error::EntryArrayNotWholeEntry {
+                supplied_length_bytes: 3,
+            },
+            Error::EntryArrayTooManyEntries {
+                supplied_length_bytes: usize::MAX,
+            },
+            Error::EntryArrayCrc {
+                stored: 1,
+                computed: 2,
+            },
+            Error::NotPrimary {
+                my_logical_block_address: 9,
+            },
+            Error::NotBackup { claimed_block: 9 },
+            Error::UsableRange { first: 5, last: 4 },
+            Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes: 1024,
+            },
+            Error::ZeroBlockCount,
+            Error::AddressOverflow,
+            Error::EntryArrayAtOrBelowHeader,
+            Error::PrimaryTableOverlapsUsable,
+            Error::UsableRangeReachesBackup,
+            Error::DiskShorterThanBackup,
+            Error::BackupArrayOverlapsHeader,
+            Error::PartitionRange {
+                index: 1,
+                offset: 2,
+            },
+            Error::PartitionOutsideUsable {
+                index: 1,
+                offset: 2,
+            },
+            Error::PartitionsOverlap {
+                first: 0,
+                second: 1,
+                offset: 2,
+            },
+            Error::DiskTooSmall {
+                blocks: 1,
+                needed_blocks: 68,
+            },
+            Error::TooManyPartitions {
+                supplied_partitions: 200,
+                maximum_entries: 128,
+            },
+        ];
+        for err in &others {
+            assert!(
+                core::error::Error::source(err).is_none(),
+                "{err:?} has a source"
+            );
+        }
     }
 }

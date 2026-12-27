@@ -9,7 +9,7 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    BackupMismatch, Entry, Error, MasterBootRecordError, PartitionTable, entry,
+    BackupMismatchError, Entry, Error, MasterBootRecordError, PartitionTable, entry,
 };
 use uuid::Uuid;
 
@@ -380,7 +380,7 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
     const ENTRY_ARRAY_CRC: usize = 88;
 
     /// One field of the backup header, damaged, and the mismatch it must produce.
-    type Case = (fn(&mut [u8]), BackupMismatch);
+    type Case = (fn(&mut [u8]), BackupMismatchError);
 
     let cases: [Case; 6] = [
         (
@@ -391,7 +391,7 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
                     get_u64(b, MY_LOGICAL_BLOCK_ADDRESS) + 1,
                 )
             },
-            BackupMismatch::MyLogicalBlockAddress,
+            BackupMismatchError::MyLogicalBlockAddress,
         ),
         (
             |b| {
@@ -401,11 +401,11 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
                     get_u64(b, ALTERNATE_LOGICAL_BLOCK_ADDRESS) + 1,
                 )
             },
-            BackupMismatch::AlternateLogicalBlockAddress,
+            BackupMismatchError::AlternateLogicalBlockAddress,
         ),
         (
             |b| b[DISK_GUID..DISK_GUID + 16].fill(0),
-            BackupMismatch::DiskGuid,
+            BackupMismatchError::DiskGuid,
         ),
         (
             |b| {
@@ -415,15 +415,15 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
                     get_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS) - 1,
                 )
             },
-            BackupMismatch::LastUsableLogicalBlockAddress,
+            BackupMismatchError::LastUsableLogicalBlockAddress,
         ),
         (
             |b| set_u32(b, ENTRY_COUNT, get_u32(b, ENTRY_COUNT) - 1),
-            BackupMismatch::EntryCount,
+            BackupMismatchError::EntryCount,
         ),
         (
             |b| set_u32(b, ENTRY_ARRAY_CRC, get_u32(b, ENTRY_ARRAY_CRC) ^ 1),
-            BackupMismatch::EntryArrayCrc,
+            BackupMismatchError::EntryArrayCrc,
         ),
     ];
     for (mutate, expected) in cases {
@@ -445,7 +445,9 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
     reforge(&mut block);
     assert_eq!(
         table.check_backup(&block, backup_array),
-        Err(Error::Backup(BackupMismatch::EntryArrayLogicalBlockAddress))
+        Err(Error::Backup(
+            BackupMismatchError::EntryArrayLogicalBlockAddress
+        ))
     );
 }
 
@@ -508,7 +510,7 @@ fn one_disks_primary_with_a_foreign_backup_is_caught() {
     let (apple_array, apple_header) = backup(APPLE_TAIL);
     assert_eq!(
         table.check_backup(apple_header, apple_array),
-        Err(Error::Backup(BackupMismatch::DiskGuid))
+        Err(Error::Backup(BackupMismatchError::DiskGuid))
     );
 }
 
@@ -600,13 +602,13 @@ fn a_table_debug_prints_a_summary_and_every_refusal_is_an_error() {
     assert!(shown.len() < 600, "{} characters", shown.len());
     assert!(shown.contains("used_entries: 3"));
 
-    let boxed: Box<dyn core::error::Error> = Box::new(Error::Backup(BackupMismatch::DiskGuid));
+    let boxed: Box<dyn core::error::Error> = Box::new(Error::Backup(BackupMismatchError::DiskGuid));
     assert_eq!(
         boxed.to_string(),
-        "the backup header disagrees about the disk GUID"
+        "the backup header disagrees with the primary"
     );
     assert_eq!(
         Error::MasterBootRecord(MasterBootRecordError::DuplicateRecord { index: 1 }).to_string(),
-        "the protective MBR is wrong: record 1 is a second partition: a hybrid MBR"
+        "the protective MBR is wrong"
     );
 }

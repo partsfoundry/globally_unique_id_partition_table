@@ -145,7 +145,7 @@ mod error;
 mod table;
 
 pub use error::{
-    BackupMismatch, DiskSizeError, EntryNameBufferError, EntryNameError, EntryRangeError, Error,
-    MasterBootRecordError, SpanError,
+    BackupMismatchError, DiskSizeError, EntryNameBufferError, EntryNameError, EntryRangeError,
+    Error, MasterBootRecordError, SpanError,
 };
 pub use table::PartitionTable;
