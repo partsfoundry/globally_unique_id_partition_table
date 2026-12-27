@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "globally_unique_id_partition_table"
-version = "0.1.0-pre.1"
+version = "0.1.0-pre.2"
 dependencies = [
  "master_boot_record",
  "uuid",
@@ -88,7 +88,7 @@ dependencies = [
 [[package]]
 name = "master_boot_record"
 version = "0.1.0-pre.1"
-source = "git+https://github.com/partsfoundry/master_boot_record?rev=9ba485558990df74ba3cc36176e550cc5a921438#9ba485558990df74ba3cc36176e550cc5a921438"
+source = "git+https://github.com/partsfoundry/master_boot_record?tag=v0.1.0-pre.1#e7dbc30aa09a0a14b431dc570b165cb2b8caace7"
 
 [[package]]
 name = "r-efi"
