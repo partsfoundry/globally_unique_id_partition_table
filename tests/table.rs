@@ -123,6 +123,10 @@ fn header_accessors_expose_the_decoded_fields() {
         header.entry_array_crc(),
         globally_unique_id_partition_table::crc::crc32(&disk.array)
     );
+
+    let backup = Header::decode(disk.backup()).unwrap();
+    assert_eq!(backup.my_logical_block_address(), BLOCKS - 1);
+    assert_eq!(backup.alternate_logical_block_address(), 1);
 }
 
 /// Encoding a header refuses anything that is not an accepted logical block size, before it writes.
