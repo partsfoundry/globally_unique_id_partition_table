@@ -74,14 +74,16 @@ pub const DEFAULT_ENTRY_COUNT: u32 = 128;
 /// a real disk should pass a buffer of exactly this size.
 pub const ENTRY_ARRAY_BYTES: usize = DEFAULT_ENTRY_COUNT as usize * entry::ENTRY_BYTES;
 
-/// True if `len` is a logical block size this crate accepts: a power of two from
-/// [`MINIMUM_BLOCK_BYTES`] to [`MAXIMUM_BLOCK_BYTES`].
+/// True if `logical_block_size_bytes` is a logical block size this crate accepts: a power of two
+/// from [`MINIMUM_BLOCK_BYTES`] to [`MAXIMUM_BLOCK_BYTES`].
 ///
 /// Block size is never a parameter in this crate's API. A caller passes the block it read, and the
 /// slice's own length is the block size, which removes a whole class of "we told it 512 and handed
 /// it 4096" bug.
-pub const fn is_block_size_ok(len: usize) -> bool {
-    len >= MINIMUM_BLOCK_BYTES && len <= MAXIMUM_BLOCK_BYTES && len.is_power_of_two()
+pub const fn is_block_size_ok(logical_block_size_bytes: usize) -> bool {
+    logical_block_size_bytes >= MINIMUM_BLOCK_BYTES
+        && logical_block_size_bytes <= MAXIMUM_BLOCK_BYTES
+        && logical_block_size_bytes.is_power_of_two()
 }
 
 /// The refusal for a block size [`is_block_size_ok`] rejects: under the minimum, over the maximum,

@@ -100,7 +100,7 @@ impl Span {
     /// `Err(`[`SpanError::BufferTooLarge`]`)` on a 32-bit host when the answer does not fit a
     /// `usize`.
     ///
-    /// Name: provisional, minted 2026-12-09 (UTC).
+    /// Name: ratified 2026-12-27.
     pub const fn buffer_size_bytes(&self, transfer_size_bytes: u64) -> Result<usize, SpanError> {
         if transfer_size_bytes == 0 {
             return Err(SpanError::ZeroTransferSize);

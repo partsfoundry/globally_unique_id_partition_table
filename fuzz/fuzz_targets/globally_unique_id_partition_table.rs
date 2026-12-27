@@ -37,7 +37,7 @@ fuzz_target!(|data: &[u8]| {
     // rechecks. This is the target that holds it to that.
     let _ = table.header();
     let _ = table.disk_guid();
-    let _ = table.block_size_bytes();
+    let _ = table.logical_block_size_bytes();
     let _ = table.block_count();
     let _ = table.first_usable_logical_block_address();
     let _ = table.last_usable_logical_block_address();
