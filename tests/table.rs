@@ -104,6 +104,49 @@ fn a_table_we_build_is_a_table_we_parse() {
     assert_eq!(found, vec![(0usize, part)]);
 }
 
+/// Each public header accessor returns the field the header carried, including the entry size and
+/// array CRC that the table's own accessors do not expose.
+#[test]
+fn header_accessors_expose_the_decoded_fields() {
+    let disk = build(&[]).unwrap();
+    let header = Header::decode(disk.header()).unwrap();
+
+    assert_eq!(header.my_logical_block_address(), 1);
+    assert_eq!(header.alternate_logical_block_address(), BLOCKS - 1);
+    assert_eq!(header.first_usable_logical_block_address(), 34);
+    assert_eq!(header.last_usable_logical_block_address(), BLOCKS - 34);
+    assert_eq!(header.disk_guid(), DISK);
+    assert_eq!(header.entry_array_logical_block_address(), 2);
+    assert_eq!(header.entry_count(), DEFAULT_ENTRY_COUNT);
+    assert_eq!(header.entry_size_bytes(), entry::ENTRY_BYTES as u32);
+    assert_eq!(
+        header.entry_array_crc(),
+        globally_unique_id_partition_table::crc::crc32(&disk.array)
+    );
+}
+
+/// Encoding a header refuses anything that is not an accepted logical block size, before it writes.
+#[test]
+fn header_encode_into_refuses_a_bad_block_size() {
+    let disk = build(&[]).unwrap();
+    let header = Header::decode(disk.header()).unwrap();
+
+    assert!(matches!(
+        header.encode_into(&mut [0u8; 100]),
+        Err(Error::BlockSizeTooSmall {
+            size_bytes: 100,
+            ..
+        })
+    ));
+    assert!(matches!(
+        header.encode_into(&mut [0u8; 8192]),
+        Err(Error::BlockSizeTooLarge {
+            size_bytes: 8192,
+            ..
+        })
+    ));
+}
+
 /// A 4K-native disk. The header is still one block and the entries are still 128 bytes, so the only
 /// thing that changes is that the 16 KiB array is four blocks instead of thirty-two and the usable
 /// range moves in by that much at both ends.
@@ -221,6 +264,16 @@ fn a_partition_outside_the_usable_range_is_refused() {
         Err(Error::PartitionRange {
             index: 0,
             offset: 0,
+            ..
+        })
+    ));
+
+    // A bad entry after unused slots reports the offset of its own slot, not the start of the array.
+    assert!(matches!(
+        build(&[Entry::UNUSED, Entry::UNUSED, low]),
+        Err(Error::PartitionOutsideUsable {
+            index: 2,
+            offset: 256,
             ..
         })
     ));
