@@ -312,7 +312,21 @@ impl<'a> PartitionTable<'a> {
     /// The CRC is what the format itself binds a header to its array with, so arrays that CRC
     /// alike and differ would be a CRC-32 collision; and the caller need not hold both 16 KiB
     /// arrays at once.
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `backup_block` is not the table's logical block size;
+    /// otherwise any refusal [`Header::decode`] makes, [`Error::Backup`] with the first field
+    /// that differs, and the entry-array refusals `check_entry_array` makes
+    /// ([`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`],
+    /// [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`]
+    /// and [`Error::EntryArrayCrc`]).
     pub fn check_backup(&self, backup_block: &[u8], backup_entries: &[u8]) -> Result<(), Error> {
+        if backup_block.len() != self.block_size_bytes {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.block_size_bytes,
+                block_length_bytes: backup_block.len(),
+            });
+        }
         let backup = Header::decode(backup_block)?;
 
         let mismatch = |m: BackupMismatch| Err(Error::Backup(m));
@@ -480,21 +494,53 @@ impl<'a> PartitionTable<'a> {
     /// [`crate::master_boot_record`] for what "protective" means and why a hybrid MBR is refused.
     ///
     /// Name: ratified 2026-11-20.
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size, and
+    /// [`Error::MasterBootRecord`] with the first problem the record has.
+    ///
+    /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn check_protective_master_boot_record(&self, block: &[u8]) -> Result<(), Error> {
+        if block.len() != self.block_size_bytes {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.block_size_bytes,
+                block_length_bytes: block.len(),
+            });
+        }
         master_boot_record::validate(block, self.block_count())
     }
 
     /// Write the protective MBR for this disk into `block` (destined for LBA 0).
     ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size.
+    ///
     /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn write_protective_master_boot_record(&self, block: &mut [u8]) -> Result<(), Error> {
+        if block.len() != self.block_size_bytes {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.block_size_bytes,
+                block_length_bytes: block.len(),
+            });
+        }
         master_boot_record::write(block, self.block_count())
     }
 
     /// Write the primary header into `block` (destined for LBA 1).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size.
     pub fn write_primary_header(&self, block: &mut [u8]) -> Result<(), Error> {
+        if block.len() != self.block_size_bytes {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.block_size_bytes,
+                block_length_bytes: block.len(),
+            });
+        }
         self.header.encode_into(block)
     }
 
@@ -504,7 +550,17 @@ impl<'a> PartitionTable<'a> {
     /// The same header with the two LBA fields swapped and the array pointer moved. Everything else
     /// is identical, which is what [`PartitionTable::check_backup`] relies
     /// on.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size.
     pub fn write_backup_header(&self, block: &mut [u8]) -> Result<(), Error> {
+        if block.len() != self.block_size_bytes {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.block_size_bytes,
+                block_length_bytes: block.len(),
+            });
+        }
         self.backup_header().encode_into(block)
     }
 

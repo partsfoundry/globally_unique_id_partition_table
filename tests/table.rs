@@ -1022,3 +1022,99 @@ fn parse_backup_bounds_the_backup_array_on_both_sides() {
     // Ends in time, but starts inside the usable range.
     assert_eq!(parse(usable, usable), Err(Error::UsableRangeReachesBackup));
 }
+
+/// Every table method that takes a block refuses a block of another size, before it reads or
+/// writes a byte: a block of the wrong size would otherwise be judged by the wrong block's rules.
+#[test]
+fn table_methods_refuse_a_block_of_another_size() {
+    let disk = build(&[]).unwrap();
+    let table = PartitionTable::parse(disk.header(), &disk.array).unwrap();
+    for size in [1024usize, 4096] {
+        let mut block = [0u8; 4096];
+        assert!(matches!(
+            table.write_primary_header(&mut block[..size]),
+            Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes,
+                ..
+            }) if block_length_bytes == size
+        ));
+        assert!(matches!(
+            table.write_backup_header(&mut block[..size]),
+            Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes,
+                ..
+            }) if block_length_bytes == size
+        ));
+        assert!(matches!(
+            table.write_protective_master_boot_record(&mut block[..size]),
+            Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes,
+                ..
+            }) if block_length_bytes == size
+        ));
+        assert!(matches!(
+            table.check_protective_master_boot_record(&block[..size]),
+            Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes,
+                ..
+            }) if block_length_bytes == size
+        ));
+        assert!(matches!(
+            table.check_backup(&block[..size], &disk.array),
+            Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes,
+                ..
+            }) if block_length_bytes == size
+        ));
+    }
+
+    // And a 4096-byte table refuses a 512-byte block.
+    let disk = build_on(4096, 8192, &[]).unwrap();
+    let table = PartitionTable::parse(disk.header(), &disk.array).unwrap();
+    let mut block = [0u8; 512];
+    assert!(matches!(
+        table.write_primary_header(&mut block),
+        Err(Error::BlockSizeMismatch {
+            table_logical_block_size_bytes: 4096,
+            block_length_bytes: 512,
+            ..
+        })
+    ));
+    assert!(matches!(
+        table.write_backup_header(&mut block),
+        Err(Error::BlockSizeMismatch {
+            table_logical_block_size_bytes: 4096,
+            block_length_bytes: 512,
+            ..
+        })
+    ));
+    assert!(matches!(
+        table.write_protective_master_boot_record(&mut block),
+        Err(Error::BlockSizeMismatch {
+            table_logical_block_size_bytes: 4096,
+            block_length_bytes: 512,
+            ..
+        })
+    ));
+    assert!(matches!(
+        table.check_protective_master_boot_record(&block),
+        Err(Error::BlockSizeMismatch {
+            table_logical_block_size_bytes: 4096,
+            block_length_bytes: 512,
+            ..
+        })
+    ));
+    assert!(matches!(
+        table.check_backup(&block, &disk.array),
+        Err(Error::BlockSizeMismatch {
+            table_logical_block_size_bytes: 4096,
+            block_length_bytes: 512,
+            ..
+        })
+    ));
+}

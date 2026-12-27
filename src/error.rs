@@ -158,6 +158,17 @@ pub enum Error {
         /// The header's last usable block.
         last: u64,
     },
+    /// A table method was handed a block whose length differs from the table's logical block size.
+    BlockSizeMismatch {
+        /// The logical block size the table counts in.
+        ///
+        /// Name: ratified 2026-12-27.
+        table_logical_block_size_bytes: usize,
+        /// The length of the block the caller supplied.
+        ///
+        /// Name: ratified 2026-12-27.
+        block_length_bytes: usize,
+    },
     /// The disk has no blocks at all.
     ZeroBlockCount,
     /// The table's address arithmetic overflows.
@@ -471,6 +482,15 @@ impl core::fmt::Display for Error {
             Error::UsableRange { first, last } => {
                 write!(f, "usable range {first}..={last} is empty")
             }
+            Error::BlockSizeMismatch {
+                table_logical_block_size_bytes,
+                block_length_bytes,
+            } => {
+                write!(
+                    f,
+                    "the table uses {table_logical_block_size_bytes}-byte logical blocks, the block is {block_length_bytes} bytes"
+                )
+            }
             Error::ZeroBlockCount => f.write_str("the disk has no blocks"),
             Error::AddressOverflow => f.write_str("the table's address arithmetic overflows"),
             Error::EntryArrayAtOrBelowHeader => {
@@ -680,6 +700,10 @@ mod tests {
             },
             Error::NotBackup { claimed_block: 9 },
             Error::UsableRange { first: 5, last: 4 },
+            Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: 512,
+                block_length_bytes: 1024,
+            },
             Error::ZeroBlockCount,
             Error::AddressOverflow,
             Error::EntryArrayAtOrBelowHeader,
