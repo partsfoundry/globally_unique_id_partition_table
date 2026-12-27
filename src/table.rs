@@ -241,9 +241,7 @@ impl<'a> PartitionTable<'a> {
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::{
-    /// #     BlockSize, Entry, LogicalBlockAddress, PartitionTable,
-    /// # };
+    /// # use globally_unique_id_partition_table::{BlockSize, Entry, LogicalBlockAddress, PartitionTable};
     /// # use globally_unique_id_partition_table::guid::types;
     /// # use uuid::Uuid;
     /// # let disk_guid = Uuid::nil();
@@ -253,13 +251,8 @@ impl<'a> PartitionTable<'a> {
     ///     disk_guid,
     ///     BlockSize::new(512),
     ///     131_072, // a 64 MiB disk
-    ///     &[Entry::new(
-    ///         types::LINUX_FILESYSTEM,
-    ///         part_guid,
-    ///         LogicalBlockAddress::new(2048),
-    ///         LogicalBlockAddress::new(131_038),
-    ///     )
-    ///     .with_name("data")?],
+    ///     &[Entry::new(types::LINUX_FILESYSTEM, part_guid, LogicalBlockAddress::new(2048),
+    ///         LogicalBlockAddress::new(131_038)).with_name("data")?],
     ///     &mut array,
     /// )?;
     ///
@@ -382,13 +375,7 @@ impl<'a> PartitionTable<'a> {
     /// # use globally_unique_id_partition_table::{BlockSize, ENTRY_ARRAY_BYTES, PartitionTable};
     /// # use globally_unique_id_partition_table::uuid::Uuid;
     /// let mut array = [0u8; ENTRY_ARRAY_BYTES];
-    /// let table = PartitionTable::create(
-    ///     Uuid::nil(),
-    ///     BlockSize::new(512),
-    ///     131_072,
-    ///     &[],
-    ///     &mut array,
-    /// )?;
+    /// let table = PartitionTable::create(Uuid::nil(), BlockSize::new(512), 131_072, &[], &mut array)?;
     /// let mut backup = [0u8; 512];
     /// table.write_backup_header(&mut backup)?;
     /// table.check_backup(&backup, table.entry_array())?;

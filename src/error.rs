@@ -945,6 +945,11 @@ mod tests {
             !mbr.to_string()
                 .contains(&MasterBootRecordError::Signature.to_string())
         );
+        assert_other_errors_have_no_source();
+    }
+
+    /// Every other `Error` variant has no source.
+    fn assert_other_errors_have_no_source() {
         let others = [
             Error::BlockSizeTooSmall {
                 size_bytes: BlockSize::new(100),
