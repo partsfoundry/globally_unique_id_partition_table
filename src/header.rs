@@ -57,52 +57,93 @@ mod at {
 /// stale CRC would be a footgun with no upside).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Header {
+    pub(crate) my_logical_block_address: u64,
+    pub(crate) alternate_logical_block_address: u64,
+    pub(crate) first_usable_logical_block_address: u64,
+    pub(crate) last_usable_logical_block_address: u64,
+    pub(crate) disk_guid: Uuid,
+    pub(crate) entry_array_logical_block_address: u64,
+    pub(crate) entry_count: u32,
+    pub(crate) entry_size_bytes: u32,
+    pub(crate) entry_array_crc: u32,
+}
+
+impl Header {
     /// The LBA this header was read from, according to the header. 1 for a primary, the last block
     /// of the disk for a backup. Checked against where it actually came from by
     /// [`crate::PartitionTable`], which is what makes a header that was
     /// copied to the wrong place detectable.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "MyLBA")]
-    pub my_logical_block_address: u64,
+    pub const fn my_logical_block_address(&self) -> u64 {
+        self.my_logical_block_address
+    }
+
     /// Where the *other* copy of this header lives.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "AlternateLBA")]
-    pub alternate_logical_block_address: u64,
+    pub const fn alternate_logical_block_address(&self) -> u64 {
+        self.alternate_logical_block_address
+    }
+
     /// The first block a partition may occupy. Everything below it is table.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "FirstUsableLBA")]
-    pub first_usable_logical_block_address: u64,
+    pub const fn first_usable_logical_block_address(&self) -> u64 {
+        self.first_usable_logical_block_address
+    }
+
     /// The last block a partition may occupy, inclusive. Everything above it is backup table.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "LastUsableLBA")]
-    pub last_usable_logical_block_address: u64,
+    pub const fn last_usable_logical_block_address(&self) -> u64 {
+        self.last_usable_logical_block_address
+    }
+
     /// Names the disk, not any partition on it.
+    ///
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "DiskGUID")]
-    pub disk_guid: Uuid,
+    pub const fn disk_guid(&self) -> Uuid {
+        self.disk_guid
+    }
+
     /// Where this header's copy of the partition entry array starts.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "PartitionEntryLBA")]
-    pub entry_array_logical_block_address: u64,
+    pub const fn entry_array_logical_block_address(&self) -> u64 {
+        self.entry_array_logical_block_address
+    }
+
     /// How many entries the array has room for, used or not. 128 in practice, always.
+    ///
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "NumberOfPartitionEntries")]
-    pub entry_count: u32,
+    pub const fn entry_count(&self) -> u32 {
+        self.entry_count
+    }
+
     /// Bytes per entry. 128 in practice; the spec allows any multiple of 8 that is at least 128, so
     /// that entries can grow.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "SizeOfPartitionEntry")]
-    pub entry_size_bytes: u32,
-    /// CRC-32 over `entry_count * entry_size_bytes` bytes of the entry array.
-    #[doc(alias = "PartitionEntryArrayCRC32")]
-    pub entry_array_crc: u32,
-}
+    pub const fn entry_size_bytes(&self) -> u32 {
+        self.entry_size_bytes
+    }
 
-impl Header {
+    /// CRC-32 over `entry_count * entry_size_bytes` bytes of the entry array.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "PartitionEntryArrayCRC32")]
+    pub const fn entry_array_crc(&self) -> u32 {
+        self.entry_array_crc
+    }
     /// Decode one block into a header, checking everything that can be checked without knowing what
     /// disk it came from.
     ///

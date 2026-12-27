@@ -160,8 +160,7 @@ fn partitions_that_share_one_block_overlap() {
 /// bounds, and it is still not a partition.
 #[test]
 fn an_unused_entry_is_not_a_partition_however_it_looks() {
-    let mut ghost = Entry::new(types::LINUX_FILESYSTEM, PART, 2048, 4096);
-    ghost.type_guid = Uuid::nil();
+    let ghost = Entry::new(Uuid::nil(), PART, 2048, 4096);
     assert!(!ghost.is_used());
 
     let real = Entry::new(types::LINUX_FILESYSTEM, PART, 2048, 4096);
@@ -216,7 +215,10 @@ fn a_partition_of_exactly_one_block_is_legal() {
     let table = PartitionTable::parse(disk.header(), &disk.array).unwrap();
     let (_, e) = table.partitions().next().unwrap();
     assert_eq!(
-        (e.first_logical_block_address, e.last_logical_block_address),
+        (
+            e.first_logical_block_address(),
+            e.last_logical_block_address()
+        ),
         (2048, 2048)
     );
 }
@@ -529,9 +531,11 @@ fn names_survive_utf16_and_hostile_bytes_do_not_break_reading() {
         Some(Error::NameTooLong)
     );
 
-    let mut hostile = base;
-    hostile.name[0] = 0xD800; // a high surrogate with nothing after it
-    hostile.name[1] = b'x' as u16;
+    // The name field starts at UEFI 2.10 section 5.3.3's entry offset 56.
+    let mut raw = base.encode();
+    raw[56..58].copy_from_slice(&0xD800u16.to_le_bytes()); // a high surrogate with nothing after it
+    raw[58..60].copy_from_slice(&(b'x' as u16).to_le_bytes());
+    let hostile = Entry::decode(&raw);
     let n = hostile.name_utf8(&mut buf).unwrap();
     assert_eq!(core::str::from_utf8(&buf[..n]).unwrap(), "\u{FFFD}x");
 
@@ -545,24 +549,29 @@ fn names_survive_utf16_and_hostile_bytes_do_not_break_reading() {
 
 #[test]
 fn an_entry_is_exactly_its_bytes() {
-    let e = Entry {
-        type_guid: types::LINUX_FILESYSTEM,
-        unique_guid: PART,
-        first_logical_block_address: 0x0102_0304_0506_0708,
-        last_logical_block_address: 0x1112_1314_1516_1718,
-        attributes: entry::ATTRIBUTE_REQUIRED_PARTITION | entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE,
-        name: [0; entry::NAME_UNITS],
-    };
+    let e = Entry::new(
+        types::LINUX_FILESYSTEM,
+        PART,
+        0x0102_0304_0506_0708,
+        0x1112_1314_1516_1718,
+    )
+    .with_attributes(entry::ATTRIBUTE_REQUIRED_PARTITION | entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
     let bytes = e.encode();
     assert_eq!(bytes.len(), 128);
-    assert_eq!(&bytes[32..40], &e.first_logical_block_address.to_le_bytes());
-    assert_eq!(&bytes[40..48], &e.last_logical_block_address.to_le_bytes());
+    assert_eq!(
+        &bytes[32..40],
+        &e.first_logical_block_address().to_le_bytes()
+    );
+    assert_eq!(
+        &bytes[40..48],
+        &e.last_logical_block_address().to_le_bytes()
+    );
     assert_eq!(bytes[48], 0b101);
     assert_eq!(Entry::decode(&bytes), e);
     assert_eq!(Entry::decode(&[0u8; 128]), Entry::UNUSED);
     assert_eq!(
         e.blocks(),
-        Some(e.last_logical_block_address - e.first_logical_block_address + 1)
+        Some(e.last_logical_block_address() - e.first_logical_block_address() + 1)
     );
 
     let backwards = Entry::new(types::LINUX_FILESYSTEM, PART, 20, 10);
@@ -634,6 +643,7 @@ fn set_u64(block: &mut [u8], offset: usize, value: u64) {
 const ALTERNATE_LOGICAL_BLOCK_ADDRESS: usize = 32;
 const FIRST_USABLE_LOGICAL_BLOCK_ADDRESS: usize = 40;
 const LAST_USABLE_LOGICAL_BLOCK_ADDRESS: usize = 48;
+const ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS: usize = 72;
 
 /// The tight table `build` makes, in numbers the tests below patch around: array at LBA 2..=33,
 /// usable at 34..=131038, backup array at 131039..=131070, backup header at 131071.
@@ -792,7 +802,7 @@ fn a_partition_on_the_first_usable_block_is_inside_the_range() {
             .next()
             .unwrap()
             .1
-            .first_logical_block_address,
+            .first_logical_block_address(),
         34
     );
 }
@@ -922,19 +932,21 @@ fn parse_backup_bounds_the_backup_array_on_both_sides() {
     let table = PartitionTable::parse(disk.header(), &disk.array).unwrap();
     let canonical = Header::decode(disk.backup()).unwrap();
     assert_eq!(
-        canonical.entry_array_logical_block_address,
+        canonical.entry_array_logical_block_address(),
         table.backup_entry_array_logical_block_address()
     );
+    let mut canonical_block = [0u8; BLOCK];
+    canonical.encode_into(&mut canonical_block).unwrap();
 
     let with_array_at = |lba: u64, last_usable_logical_block_address: u64| {
-        let mut block = [0u8; BLOCK];
-        Header {
-            entry_array_logical_block_address: lba,
+        let mut block = canonical_block;
+        set_u64(&mut block, ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS, lba);
+        set_u64(
+            &mut block,
+            LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
             last_usable_logical_block_address,
-            ..canonical
-        }
-        .encode_into(&mut block)
-        .unwrap();
+        );
+        reforge(&mut block);
         block
     };
     let parse = |lba: u64, last_usable_logical_block_address: u64| {
@@ -943,8 +955,8 @@ fn parse_backup_bounds_the_backup_array_on_both_sides() {
     };
 
     let (array, usable) = (
-        canonical.entry_array_logical_block_address,
-        canonical.last_usable_logical_block_address,
+        canonical.entry_array_logical_block_address(),
+        canonical.last_usable_logical_block_address(),
     );
     assert_eq!(parse(array, usable), Ok(()));
     // One block of slack between the last usable block and the array, and the array ends a block

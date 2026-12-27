@@ -61,31 +61,12 @@ mod at {
 /// read back are the same thing, so there is no second "spec" struct to keep in sync.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Entry {
-    /// What the partition is for. All zeros means the entry is unused; see
-    /// [`crate::guid::types`] for the ones this crate names.
-    #[doc(alias = "PartitionTypeGUID")]
-    pub type_guid: Uuid,
-    /// Names this partition, uniquely, forever. Generated once when the partition is created.
-    #[doc(alias = "UniquePartitionGUID")]
-    pub unique_guid: Uuid,
-    /// First block of the partition.
-    ///
-    /// Name: ratified 2026-11-20.
-    #[doc(alias = "StartingLBA")]
-    pub first_logical_block_address: u64,
-    /// Last block of the partition, **inclusive**. A one-block partition has
-    /// `first_logical_block_address == last_logical_block_address`, and the off-by-one here is the
-    /// classic way to lose a sector.
-    ///
-    /// Name: ratified 2026-11-20.
-    #[doc(alias = "EndingLBA")]
-    pub last_logical_block_address: u64,
-    /// The attribute bits. See `ATTRIBUTE_*`; bits 48 to 63 are reserved for the partition type's own
-    /// use and mean whatever that type says they mean.
-    pub attributes: u64,
-    /// The label, as UTF-16 code units, null-padded. Use [`Entry::name_utf8`] to read it and
-    /// [`Entry::with_name`] to set it rather than touching this directly.
-    pub name: [u16; NAME_UNITS],
+    pub(crate) type_guid: Uuid,
+    pub(crate) unique_guid: Uuid,
+    pub(crate) first_logical_block_address: u64,
+    pub(crate) last_logical_block_address: u64,
+    pub(crate) attributes: u64,
+    pub(crate) name: [u16; NAME_UNITS],
 }
 
 impl Entry {
@@ -118,6 +99,65 @@ impl Entry {
             attributes: 0,
             name: [0; NAME_UNITS],
         }
+    }
+
+    /// The same entry with its attribute bits set to `attributes`.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn with_attributes(mut self, attributes: u64) -> Entry {
+        self.attributes = attributes;
+        self
+    }
+
+    /// What the partition is for. All zeros means the entry is unused; see
+    /// [`crate::guid::types`] for the ones this crate names.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "PartitionTypeGUID")]
+    pub const fn type_guid(&self) -> Uuid {
+        self.type_guid
+    }
+
+    /// Names this partition, uniquely, forever. Generated once when the partition is created.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "UniquePartitionGUID")]
+    pub const fn unique_guid(&self) -> Uuid {
+        self.unique_guid
+    }
+
+    /// First block of the partition.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "StartingLBA")]
+    pub const fn first_logical_block_address(&self) -> u64 {
+        self.first_logical_block_address
+    }
+
+    /// Last block of the partition, **inclusive**. A one-block partition has
+    /// `first_logical_block_address == last_logical_block_address`, and the off-by-one here is the
+    /// classic way to lose a sector.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "EndingLBA")]
+    pub const fn last_logical_block_address(&self) -> u64 {
+        self.last_logical_block_address
+    }
+
+    /// The attribute bits. See `ATTRIBUTE_*`; bits 48 to 63 are reserved for the partition type's own
+    /// use and mean whatever that type says they mean.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn attributes(&self) -> u64 {
+        self.attributes
+    }
+
+    /// The label, as UTF-16 code units, null-padded. Use [`Entry::name_utf8`] to read it and
+    /// [`Entry::with_name`] to set it rather than comparing it directly.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn name(&self) -> [u16; NAME_UNITS] {
+        self.name
     }
 
     /// The same entry with a label. `Err(`[`Error::NameTooLong`]`)` if the string does not fit in
