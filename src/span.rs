@@ -18,6 +18,8 @@
 //! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 5, 1024));
 //! ```
 
+use crate::SpanError;
+
 /// A run of consecutive transfer blocks that contains a wanted byte range, plus where the range
 /// starts inside it.
 ///
@@ -52,46 +54,61 @@ impl Span {
         self.offset
     }
 
-    /// The blocks covering `len` bytes at `byte_offset`, when the device moves `transfer_size_bytes` bytes at
-    /// a time.
+    /// The blocks covering `length_bytes` bytes at `offset_bytes`, when the device moves
+    /// `transfer_size_bytes` bytes at a time.
     ///
-    /// `None` for a `transfer_size_bytes` of zero, a `len` of zero, or any arithmetic that would leave a
-    /// `u64`. Refusing rather than saturating keeps a caller from believing a shorter read than it
-    /// asked for.
-    pub const fn covering(byte_offset: u64, len: u64, transfer_size_bytes: u64) -> Option<Span> {
-        if transfer_size_bytes == 0 || len == 0 {
-            return None;
+    /// `Err(`[`SpanError::ZeroTransferSize`]`)` for a transfer size of zero,
+    /// `Err(`[`SpanError::ZeroLength`]`)` for a length of zero, and `Err` for any arithmetic that
+    /// would leave a `u64` or a `usize`. Refusing rather than saturating keeps a caller from
+    /// believing a shorter read than it asked for.
+    pub const fn covering(
+        offset_bytes: u64,
+        length_bytes: u64,
+        transfer_size_bytes: u64,
+    ) -> Result<Span, SpanError> {
+        if transfer_size_bytes == 0 {
+            return Err(SpanError::ZeroTransferSize);
         }
-        let first_block = byte_offset / transfer_size_bytes;
-        let offset = byte_offset % transfer_size_bytes;
+        if length_bytes == 0 {
+            return Err(SpanError::ZeroLength);
+        }
+        let first_block = offset_bytes / transfer_size_bytes;
+        let offset = offset_bytes % transfer_size_bytes;
         // The last byte wanted, relative to the start of `first_block`.
-        let Some(last) = offset.checked_add(len - 1) else {
-            return None;
+        let Some(last) = offset.checked_add(length_bytes - 1) else {
+            return Err(SpanError::RangeOverflow);
         };
         let blocks = last / transfer_size_bytes + 1;
         // The read must still name a block: `first_block + blocks` is the one past the end.
         if first_block.checked_add(blocks).is_none() {
-            return None;
+            return Err(SpanError::BlockOverflow);
         }
         // A 32-bit host cannot hold an offset past `usize::MAX`; refuse rather than truncate.
         if offset > usize::MAX as u64 {
-            return None;
+            return Err(SpanError::OffsetPastUsize);
         }
-        Some(Span {
+        Ok(Span {
             first_block,
             blocks,
             offset: offset as usize,
         })
     }
 
-    /// How many bytes the buffer must hold: `blocks * transfer_size_bytes`. `None` on overflow, and on a
-    /// 32-bit host when the answer does not fit a `usize`.
+    /// How many bytes the buffer must hold: `blocks * transfer_size_bytes`.
+    /// `Err(`[`SpanError::ZeroTransferSize`]`)` for a transfer size of zero,
+    /// `Err(`[`SpanError::BufferOverflow`]`)` on overflow, and
+    /// `Err(`[`SpanError::BufferTooLarge`]`)` on a 32-bit host when the answer does not fit a
+    /// `usize`.
     ///
     /// Name: provisional, minted 2026-12-09 (UTC).
-    pub const fn buffer_size_bytes(&self, transfer_size_bytes: u64) -> Option<usize> {
+    pub const fn buffer_size_bytes(&self, transfer_size_bytes: u64) -> Result<usize, SpanError> {
+        if transfer_size_bytes == 0 {
+            return Err(SpanError::ZeroTransferSize);
+        }
         match self.blocks.checked_mul(transfer_size_bytes) {
-            Some(n) if n <= usize::MAX as u64 => Some(n as usize),
-            _ => None,
+            Some(n) if n <= usize::MAX as u64 => Ok(n as usize),
+            Some(_) => Err(SpanError::BufferTooLarge),
+            None => Err(SpanError::BufferOverflow),
         }
     }
 }
@@ -120,7 +137,7 @@ mod tests {
             (array.first_block(), array.blocks(), array.offset()),
             (0, 5, 1024)
         );
-        assert_eq!(array.buffer_size_bytes(T), Some(20480));
+        assert_eq!(array.buffer_size_bytes(T), Ok(20480));
 
         // The backup half: 33 logical blocks (array and header) ending on the disk's last block,
         // which does not begin on a transfer boundary.
@@ -161,14 +178,26 @@ mod tests {
 
     #[test]
     fn the_refusals() {
-        assert_eq!(Span::covering(0, 512, 0), None, "a zero transfer unit");
-        assert_eq!(Span::covering(0, 0, 4096), None, "a zero-length read");
+        assert_eq!(
+            Span::covering(0, 512, 0),
+            Err(SpanError::ZeroTransferSize),
+            "a zero transfer unit"
+        );
+        assert_eq!(
+            Span::covering(0, 0, 4096),
+            Err(SpanError::ZeroLength),
+            "a zero-length read"
+        );
         assert_eq!(
             Span::covering(u64::MAX, u64::MAX, 4096),
-            None,
+            Err(SpanError::RangeOverflow),
             "a range that leaves the disk's address space",
         );
         // A read of the very last byte a u64 can name is still fine.
-        assert!(Span::covering(u64::MAX, 1, 4096).is_some());
+        assert!(Span::covering(u64::MAX, 1, 4096).is_ok());
+        assert_eq!(
+            Span::covering(0, 1, 0).unwrap_err(),
+            SpanError::ZeroTransferSize
+        );
     }
 }

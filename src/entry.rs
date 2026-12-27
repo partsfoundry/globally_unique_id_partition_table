@@ -6,8 +6,8 @@
 //! UTF-16LE code units, null-padded, a label for humans that nothing depends on: macOS leaves it
 //! zero (the Apple fixture pins that), so find a partition by type or unique GUID.
 
-use crate::Error;
 use crate::guid::{self, Uuid};
+use crate::{EntryRangeError, Error};
 
 /// Bytes per partition entry, and the only size anything writes. The spec permits larger (any
 /// multiple of 8 that is at least 128) so entries can grow; this crate reads a larger entry by
@@ -184,17 +184,21 @@ impl Entry {
     /// How many blocks the partition covers. `last_logical_block_address` is inclusive, hence the
     /// `+ 1`.
     ///
-    /// `None` when `last_logical_block_address < first_logical_block_address`, which is a malformed
-    /// entry rather than an empty partition, and also when the count does not fit in a `u64` (the
+    /// `Err(`[`EntryRangeError::EndsBeforeStart`]`)` when `last_logical_block_address <
+    /// first_logical_block_address`, which is a malformed entry rather than an empty partition,
+    /// and `Err(`[`EntryRangeError::SizeOverflow`]`)` when the count does not fit in a `u64` (the
     /// range `0 ..= u64::MAX`). [`crate::PartitionTable`] rejects both, so a partition obtained
     /// from a parsed table always has a size.
-    pub const fn blocks(&self) -> Option<u64> {
+    pub const fn blocks(&self) -> Result<u64, EntryRangeError> {
         match self
             .last_logical_block_address
             .checked_sub(self.first_logical_block_address)
         {
-            Some(span) => span.checked_add(1),
-            None => None,
+            Some(span) => match span.checked_add(1) {
+                Some(count) => Ok(count),
+                None => Err(EntryRangeError::SizeOverflow),
+            },
+            None => Err(EntryRangeError::EndsBeforeStart),
         }
     }
 

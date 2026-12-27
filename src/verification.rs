@@ -231,11 +231,17 @@ fn an_entries_block_count_never_panics_and_is_exact() {
         kani::any(),
         kani::any(),
     );
-    let wide = u128::from(entry.last_logical_block_address)
-        .checked_sub(u128::from(entry.first_logical_block_address))
-        .map(|span| span + 1)
-        .and_then(|count| u64::try_from(count).ok());
-    assert_eq!(entry.blocks(), wide);
+    if entry.last_logical_block_address < entry.first_logical_block_address {
+        assert_eq!(entry.blocks(), Err(EntryRangeError::EndsBeforeStart));
+    } else {
+        let wide = u128::from(entry.last_logical_block_address)
+            - u128::from(entry.first_logical_block_address)
+            + 1;
+        match u64::try_from(wide) {
+            Ok(count) => assert_eq!(entry.blocks(), Ok(count)),
+            Err(_) => assert_eq!(entry.blocks(), Err(EntryRangeError::SizeOverflow)),
+        }
+    }
 }
 
 /// **A backup header restores the table it was written from**, for every disk size `create`
@@ -353,7 +359,7 @@ fn a_span_contains_what_was_asked_for_at(transfer_size_bytes: u64) {
     let wanted_end = u128::from(byte_offset) + u128::from(len);
     let t = u128::from(transfer_size_bytes);
     match span::Span::covering(byte_offset, len, transfer_size_bytes) {
-        Some(s) => {
+        Ok(s) => {
             let start = u128::from(s.first_block()) * t;
             let end = start + u128::from(s.blocks()) * t;
             assert!(start <= u128::from(byte_offset));
@@ -362,7 +368,7 @@ fn a_span_contains_what_was_asked_for_at(transfer_size_bytes: u64) {
             assert!(end - t < wanted_end);
             assert!(u128::from(s.first_block()) + u128::from(s.blocks()) <= u128::from(u64::MAX));
         }
-        None => {
+        Err(_) => {
             if len != 0 {
                 // The two pieces of arithmetic the documentation names: the last wanted byte
                 // counted from the start of the first block, and the block one past the run.

@@ -7,8 +7,8 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, Error, Header, MasterBootRecordError,
-    PartitionTable, entry, is_block_size_ok, master_boot_record, testing,
+    DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, EntryRangeError, Error, Header,
+    MasterBootRecordError, PartitionTable, entry, is_block_size_ok, master_boot_record, testing,
 };
 use uuid::Uuid;
 
@@ -571,19 +571,19 @@ fn an_entry_is_exactly_its_bytes() {
     assert_eq!(Entry::decode(&[0u8; 128]), Entry::UNUSED);
     assert_eq!(
         e.blocks(),
-        Some(e.last_logical_block_address() - e.first_logical_block_address() + 1)
+        Ok(e.last_logical_block_address() - e.first_logical_block_address() + 1)
     );
 
     let backwards = Entry::new(types::LINUX_FILESYSTEM, PART, 20, 10);
     assert_eq!(
         backwards.blocks(),
-        None,
+        Err(EntryRangeError::EndsBeforeStart),
         "not an empty partition, a broken one"
     );
     let one = Entry::new(types::LINUX_FILESYSTEM, PART, 20, 20);
     assert_eq!(
         one.blocks(),
-        Some(1),
+        Ok(1),
         "last_logical_block_address is inclusive"
     );
 }
@@ -886,18 +886,18 @@ fn a_guid_shows_itself_and_unused_has_a_name() {
 }
 
 /// **A range the count cannot hold has no size.** `0 ..= u64::MAX` is 2^64 blocks, and building
-/// the entry is legal, so asking for its size must answer `None` and not overflow.
+/// the entry is legal, so asking for its size must refuse with `SizeOverflow` and not overflow.
 #[test]
 fn an_entry_whose_block_count_overflows_has_no_size() {
     let all = Entry::new(types::LINUX_FILESYSTEM, PART, 0, u64::MAX);
-    assert_eq!(all.blocks(), None);
+    assert_eq!(all.blocks(), Err(EntryRangeError::SizeOverflow));
     assert_eq!(
         Entry::new(types::LINUX_FILESYSTEM, PART, 1, u64::MAX).blocks(),
-        Some(u64::MAX)
+        Ok(u64::MAX)
     );
     assert_eq!(
         Entry::new(types::LINUX_FILESYSTEM, PART, 5, 4).blocks(),
-        None
+        Err(EntryRangeError::EndsBeforeStart)
     );
 }
 

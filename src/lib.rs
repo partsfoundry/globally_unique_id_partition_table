@@ -109,5 +109,5 @@ mod verification;
 mod error;
 mod table;
 
-pub use error::{BackupMismatch, Error, MasterBootRecordError};
+pub use error::{BackupMismatch, EntryRangeError, Error, MasterBootRecordError, SpanError};
 pub use table::PartitionTable;

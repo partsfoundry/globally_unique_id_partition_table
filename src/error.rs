@@ -186,6 +186,88 @@ pub enum BackupMismatch {
 #[doc(alias = "MBR")]
 pub use ::master_boot_record::protective::ValidateError as MasterBootRecordError;
 
+/// Why [`Span::covering`](crate::span::Span::covering) or
+/// [`Span::buffer_size_bytes`](crate::span::Span::buffer_size_bytes) refused a range.
+///
+/// Name: ratified 2026-12-27.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub enum SpanError {
+    /// The transfer size is zero, so no block covers any byte.
+    ///
+    /// Name: ratified 2026-12-27.
+    ZeroTransferSize,
+    /// The wanted range has a length of zero, so it covers no block.
+    ///
+    /// Name: ratified 2026-12-27.
+    ZeroLength,
+    /// The range's last wanted byte is past the end of a 64-bit address.
+    ///
+    /// Name: ratified 2026-12-27.
+    RangeOverflow,
+    /// The run of blocks is past the end of a 64-bit block address.
+    ///
+    /// Name: ratified 2026-12-27.
+    BlockOverflow,
+    /// The range starts past the largest offset a `usize` can hold.
+    ///
+    /// Name: ratified 2026-12-27.
+    OffsetPastUsize,
+    /// The buffer size overflows a 64-bit byte count.
+    ///
+    /// Name: ratified 2026-12-27.
+    BufferOverflow,
+    /// The buffer size does not fit this host's `usize`.
+    ///
+    /// Name: ratified 2026-12-27.
+    BufferTooLarge,
+}
+
+/// Why [`Entry::blocks`](crate::Entry::blocks) refused a block range.
+///
+/// Name: ratified 2026-12-27.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub enum EntryRangeError {
+    /// The last logical block address is below the first.
+    ///
+    /// Name: ratified 2026-12-27.
+    EndsBeforeStart,
+    /// The inclusive block count does not fit a `u64`.
+    ///
+    /// Name: ratified 2026-12-27.
+    SizeOverflow,
+}
+
+impl core::fmt::Display for SpanError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            SpanError::ZeroTransferSize => "a transfer size of zero covers no block",
+            SpanError::ZeroLength => "a zero-length range covers no block",
+            SpanError::RangeOverflow => "the range's last byte is past the end of a 64-bit address",
+            SpanError::BlockOverflow => {
+                "the run of blocks is past the end of a 64-bit block address"
+            }
+            SpanError::OffsetPastUsize => "the offset does not fit this host's usize",
+            SpanError::BufferOverflow => "the buffer size overflows a 64-bit byte count",
+            SpanError::BufferTooLarge => "the buffer size does not fit this host's usize",
+        })
+    }
+}
+
+impl core::error::Error for SpanError {}
+
+impl core::fmt::Display for EntryRangeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            EntryRangeError::EndsBeforeStart => "the partition ends before it starts",
+            EntryRangeError::SizeOverflow => "the partition's block count overflows a 64-bit count",
+        })
+    }
+}
+
+impl core::error::Error for EntryRangeError {}
+
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {

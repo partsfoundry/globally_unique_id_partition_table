@@ -73,12 +73,12 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     assert_eq!(parts[0].1.type_guid(), types::EFI_SYSTEM);
     assert_eq!(parts[0].1.first_logical_block_address(), 2048);
     assert_eq!(parts[0].1.last_logical_block_address(), 10239);
-    assert_eq!(parts[0].1.blocks(), Some(8192), "4 MiB");
+    assert_eq!(parts[0].1.blocks(), Ok(8192), "4 MiB");
     assert_eq!(name_of(&parts[0].1), "EFI system");
 
     assert_eq!(parts[1].1.type_guid(), types::LINUX_FILESYSTEM);
     assert_eq!(name_of(&parts[1].1), "linux root");
-    assert_eq!(parts[1].1.blocks(), Some(20480), "10 MiB");
+    assert_eq!(parts[1].1.blocks(), Ok(20480), "10 MiB");
     assert_eq!(
         parts[1].1.unique_guid(),
         Uuid::try_parse_ascii(b"11111111-2222-4333-8444-555555555502").unwrap()
