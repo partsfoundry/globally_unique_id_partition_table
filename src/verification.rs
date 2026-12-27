@@ -354,13 +354,13 @@ fn a_span_contains_what_was_asked_for_at(transfer_size_bytes: u64) {
     let t = u128::from(transfer_size_bytes);
     match span::Span::covering(byte_offset, len, transfer_size_bytes) {
         Some(s) => {
-            let start = u128::from(s.first_block) * t;
-            let end = start + u128::from(s.blocks) * t;
+            let start = u128::from(s.first_block()) * t;
+            let end = start + u128::from(s.blocks()) * t;
             assert!(start <= u128::from(byte_offset));
             assert!(end >= wanted_end);
-            assert_eq!(start + s.offset as u128, u128::from(byte_offset));
+            assert_eq!(start + s.offset() as u128, u128::from(byte_offset));
             assert!(end - t < wanted_end);
-            assert!(u128::from(s.first_block) + u128::from(s.blocks) <= u128::from(u64::MAX));
+            assert!(u128::from(s.first_block()) + u128::from(s.blocks()) <= u128::from(u64::MAX));
         }
         None => {
             if len != 0 {

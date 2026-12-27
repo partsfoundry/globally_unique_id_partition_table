@@ -10,12 +10,12 @@
 //! # use globally_unique_id_partition_table::span::Span;
 //! // The primary header: LBA 1 of a 512-byte-block disk, fetched 4096 bytes at a time.
 //! let s = Span::covering(512, 512, 4096).unwrap();
-//! assert_eq!((s.first_block, s.blocks, s.offset), (0, 1, 512));
+//! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 512));
 //!
 //! // The whole 16 KiB entry array, starting at LBA 2: five transfer blocks, and the bytes we
 //! // want begin 1024 into the first of them.
 //! let s = Span::covering(2 * 512, 16384, 4096).unwrap();
-//! assert_eq!((s.first_block, s.blocks, s.offset), (0, 5, 1024));
+//! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 5, 1024));
 //! ```
 
 /// A run of consecutive transfer blocks that contains a wanted byte range, plus where the range
@@ -25,15 +25,33 @@
 /// [`Span::first_block`] into one buffer, and the bytes asked for are at [`Span::offset`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
-    /// The first transfer block to read.
-    pub first_block: u64,
-    /// How many consecutive transfer blocks to read.
-    pub blocks: u64,
-    /// Where the wanted range begins inside the buffer those blocks fill.
-    pub offset: usize,
+    first_block: u64,
+    blocks: u64,
+    offset: usize,
 }
 
 impl Span {
+    /// The first transfer block to read.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn first_block(&self) -> u64 {
+        self.first_block
+    }
+
+    /// How many consecutive transfer blocks to read.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn blocks(&self) -> u64 {
+        self.blocks
+    }
+
+    /// Where the wanted range begins inside the buffer those blocks fill.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn offset(&self) -> usize {
+        self.offset
+    }
+
     /// The blocks covering `len` bytes at `byte_offset`, when the device moves `transfer_size_bytes` bytes at
     /// a time.
     ///
@@ -90,43 +108,27 @@ mod tests {
         const BLOCKS: u64 = 131_072; // 64 MiB of 512-byte blocks
 
         // The protective MBR and the primary header both live in transfer block 0.
-        assert_eq!(
-            Span::covering(0, 512, T).unwrap(),
-            Span {
-                first_block: 0,
-                blocks: 1,
-                offset: 0
-            },
-        );
-        assert_eq!(
-            Span::covering(512, 512, T).unwrap(),
-            Span {
-                first_block: 0,
-                blocks: 1,
-                offset: 512
-            },
-        );
+        let s = Span::covering(0, 512, T).unwrap();
+        assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 0));
+        let s = Span::covering(512, 512, T).unwrap();
+        assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 512));
 
         // The primary entry array: LBA 2, 16 KiB. It starts 1024 bytes into block 0 and ends
         // 17408 bytes in, so five blocks (20480 bytes) cover it.
         let array = Span::covering(2 * 512, 16384, T).unwrap();
         assert_eq!(
-            array,
-            Span {
-                first_block: 0,
-                blocks: 5,
-                offset: 1024
-            },
+            (array.first_block(), array.blocks(), array.offset()),
+            (0, 5, 1024)
         );
         assert_eq!(array.buffer_size_bytes(T), Some(20480));
 
         // The backup half: 33 logical blocks (array and header) ending on the disk's last block,
         // which does not begin on a transfer boundary.
         let backup = Span::covering((BLOCKS - 33) * 512, 33 * 512, T).unwrap();
-        assert_eq!(backup.first_block, (BLOCKS - 33) * 512 / T);
-        assert_eq!(backup.offset, ((BLOCKS - 33) * 512 % T) as usize);
+        assert_eq!(backup.first_block(), (BLOCKS - 33) * 512 / T);
+        assert_eq!(backup.offset(), ((BLOCKS - 33) * 512 % T) as usize);
         // The last byte of the disk is inside the run.
-        let end = (backup.first_block + backup.blocks) * T;
+        let end = (backup.first_block() + backup.blocks()) * T;
         assert!(end >= BLOCKS * 512, "{end} must reach the end of the disk");
     }
 
@@ -138,11 +140,15 @@ mod tests {
             for byte_offset in [0u64, 1, 511, 512, 4095, 4096, 4097, 1 << 20, (1 << 20) + 7] {
                 for len in [1u64, 2, 511, 512, 513, 4096, 16384, 16896] {
                     let s = Span::covering(byte_offset, len, transfer_size_bytes).unwrap();
-                    let start = s.first_block * transfer_size_bytes;
-                    let end = start + s.blocks * transfer_size_bytes;
+                    let start = s.first_block() * transfer_size_bytes;
+                    let end = start + s.blocks() * transfer_size_bytes;
                     assert!(start <= byte_offset, "{s:?} starts after the range");
                     assert!(end >= byte_offset + len, "{s:?} ends before the range");
-                    assert_eq!(start + s.offset as u64, byte_offset, "{s:?} mislocates it");
+                    assert_eq!(
+                        start + s.offset() as u64,
+                        byte_offset,
+                        "{s:?} mislocates it"
+                    );
                     // And it is not wasteful: dropping the last block would lose bytes.
                     assert!(
                         end - transfer_size_bytes < byte_offset + len,
