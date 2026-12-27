@@ -6,6 +6,7 @@
 //! a stray byte after it.
 
 use globally_unique_id_partition_table::guid::types;
+use globally_unique_id_partition_table::span::Span;
 use globally_unique_id_partition_table::{
     DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, EntryNameBufferError, EntryNameError,
     EntryRangeError, Error, Header, MasterBootRecordError, PartitionTable, entry, is_block_size_ok,
@@ -649,6 +650,15 @@ fn block_sizes_are_powers_of_two_between_512_and_4096() {
             .into_iter()
             .any(is_block_size_ok)
     );
+}
+
+/// The decoded and computed value types can key a caller's map: each implements `Hash` and `Eq`.
+#[test]
+fn the_value_types_are_hashable_and_comparable() {
+    fn assert_hash_and_eq<T: core::hash::Hash + Eq>() {}
+    assert_hash_and_eq::<Header>();
+    assert_hash_and_eq::<Entry>();
+    assert_hash_and_eq::<Span>();
 }
 
 /// The sample the documentation examples run on is a real table, not a plausible-looking buffer.

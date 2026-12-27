@@ -59,7 +59,7 @@ mod at {
 /// Also the type used to *describe* a partition to
 /// [`crate::PartitionTable::create`]: what you want written and what you
 /// read back are the same thing, so there is no second "spec" struct to keep in sync.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Entry {
     pub(crate) type_guid: Uuid,
     pub(crate) unique_guid: Uuid,

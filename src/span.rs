@@ -25,7 +25,7 @@ use crate::SpanError;
 ///
 /// The contract, and the only two things a caller needs: read [`Span::blocks`] blocks starting at
 /// [`Span::first_block`] into one buffer, and the bytes asked for are at [`Span::offset`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
     first_block: u64,
     blocks: u64,

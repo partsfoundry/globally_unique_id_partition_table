@@ -55,7 +55,7 @@ mod at {
 /// signature and revision are constants once [`Header::decode`] has accepted, the reserved word is
 /// zero, and the header CRC is recomputed on write rather than stored (a struct that carried a
 /// stale CRC would be a footgun with no upside).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Header {
     pub(crate) my_logical_block_address: u64,
     pub(crate) alternate_logical_block_address: u64,
