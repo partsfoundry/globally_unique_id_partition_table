@@ -144,6 +144,7 @@ impl Header {
     pub const fn entry_array_crc(&self) -> u32 {
         self.entry_array_crc
     }
+
     /// Decode one block into a header, checking everything that can be checked without knowing what
     /// disk it came from.
     ///
@@ -154,6 +155,27 @@ impl Header {
     /// strictest check here), and a header CRC that does not match over `header_size` bytes with
     /// the CRC field taken as zero. A size over 92 is accepted, as the spec asks of a reader that
     /// does not know a later revision.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
+    /// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not an accepted logical block size,
+    /// [`Error::Signature`] when the signature is not [`SIGNATURE`], [`Error::Revision`] when the
+    /// revision is not [`REVISION`], [`Error::HeaderSizeTooSmall`] or
+    /// [`Error::HeaderSizePastBlock`] when the declared header size is out of bounds,
+    /// [`Error::ReservedNotZero`] when the reserved word is not zero,
+    /// [`Error::BlockTailNotZero`] when a byte after the header is not zero, and
+    /// [`Error::HeaderCrc`] when the header's own CRC does not match.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Header;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let header = Header::decode(&disk[512..1024])?;
+    /// assert_eq!(header.my_logical_block_address(), 1);
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn decode(block: &[u8]) -> Result<Header, Error> {
         let header_size = Header::decode_checks(block)?;
 
@@ -246,6 +268,23 @@ impl Header {
     /// hold. A header that declared a larger size, which the specification permits, is rewritten as
     /// 92 bytes: a rewrite normalizes it. The block is zeroed rather than overwritten in place because the reserved tail must be
     /// zero and a caller handing us a buffer with a previous header in it is the normal case.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
+    /// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not an accepted logical block size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Header;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let header = Header::decode(&disk[512..1024])?;
+    /// let mut block = [0u8; 512];
+    /// header.encode_into(&mut block)?;
+    /// assert_eq!(&block[..], &disk[512..1024]);
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn encode_into(&self, block: &mut [u8]) -> Result<(), Error> {
         if !is_block_size_ok(block.len()) {
             return Err(block_size_error(block.len()));

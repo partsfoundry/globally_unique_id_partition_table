@@ -85,6 +85,16 @@ impl Entry {
     ///
     /// Both GUIDs are the caller's: this crate has no randomness, and a GUID that is not random is
     /// not unique. A caller gets one from an entropy source.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Entry;
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096);
+    /// assert_eq!(entry.blocks(), Ok(2049));
+    /// ```
     pub const fn new(
         type_guid: Uuid,
         unique_guid: Uuid,
@@ -104,6 +114,17 @@ impl Entry {
     /// The same entry with its attribute bits set to `attributes`.
     ///
     /// Name: ratified 2026-12-27.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, entry};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096)
+    ///     .with_attributes(entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
+    /// assert_eq!(entry.attributes(), entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
+    /// ```
     pub const fn with_attributes(mut self, attributes: u64) -> Entry {
         self.attributes = attributes;
         self
@@ -163,6 +184,23 @@ impl Entry {
     /// The same entry with a label. `Err(`[`EntryNameError::NameTooLong`]`)` if the string does
     /// not fit in [`NAME_UNITS`] UTF-16 code units, which is 36 for text in the Basic Multilingual
     /// Plane and fewer once emoji get involved (each is a surrogate pair, so two units).
+    ///
+    /// # Errors
+    ///
+    /// [`EntryNameError::NameTooLong`] when `name` does not fit in [`NAME_UNITS`] UTF-16 code
+    /// units.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, EntryNameError};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096)
+    ///     .with_name("data")?;
+    /// assert_eq!(entry.name()[0], u16::from(b'd'));
+    /// # Ok::<(), EntryNameError>(())
+    /// ```
     pub fn with_name(mut self, name: &str) -> Result<Entry, EntryNameError> {
         self.name = [0; NAME_UNITS];
         for (n, unit) in name.encode_utf16().enumerate() {
@@ -189,6 +227,23 @@ impl Entry {
     /// and `Err(`[`EntryRangeError::SizeOverflow`]`)` when the count does not fit in a `u64` (the
     /// range `0 ..= u64::MAX`). [`crate::PartitionTable`] rejects both, so a partition obtained
     /// from a parsed table always has a size.
+    ///
+    /// # Errors
+    ///
+    /// [`EntryRangeError::EndsBeforeStart`] when `last_logical_block_address` is below
+    /// `first_logical_block_address`, and [`EntryRangeError::SizeOverflow`] when the inclusive
+    /// count does not fit a `u64`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, EntryRangeError};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096);
+    /// assert_eq!(entry.blocks()?, 2049);
+    /// # Ok::<(), EntryRangeError>(())
+    /// ```
     pub const fn blocks(&self) -> Result<u64, EntryRangeError> {
         match self
             .last_logical_block_address
@@ -208,6 +263,24 @@ impl Entry {
     /// code unit (`4 * NAME_UNITS` = 144) is always enough. An unpaired surrogate, which a hostile
     /// or corrupt entry can carry, becomes the replacement character, `U+FFFD`: a malformed label
     /// is no reason to hide a partition.
+    ///
+    /// # Errors
+    ///
+    /// [`EntryNameBufferError::NameBufferTooSmall`] when `out` cannot hold the whole label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Entry;
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(types::LINUX_FILESYSTEM, Uuid::nil(), 2048, 4096)
+    ///     .with_name("data")?;
+    /// let mut label = [0u8; 4 * globally_unique_id_partition_table::entry::NAME_UNITS];
+    /// let n = entry.name_utf8(&mut label)?;
+    /// assert_eq!(&label[..n], b"data");
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
     pub fn name_utf8(&self, out: &mut [u8]) -> Result<usize, EntryNameBufferError> {
         let units = self.name.iter().position(|&u| u == 0).unwrap_or(NAME_UNITS);
         let mut written = 0;
@@ -224,6 +297,14 @@ impl Entry {
     }
 
     /// Decode 128 bytes. Total: there is no bit pattern this rejects, and none it loses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Entry;
+    /// let entry = Entry::decode(&[0u8; 128]);
+    /// assert_eq!(entry, Entry::UNUSED);
+    /// ```
     pub fn decode(bytes: &[u8; ENTRY_BYTES]) -> Entry {
         let mut name = [0u16; NAME_UNITS];
         for (i, unit) in name.iter_mut().enumerate() {
@@ -247,6 +328,14 @@ impl Entry {
     }
 
     /// The 128 bytes this entry is on disk. Inverse of [`Entry::decode`], proved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Entry;
+    /// let bytes = Entry::UNUSED.encode();
+    /// assert_eq!(Entry::decode(&bytes), Entry::UNUSED);
+    /// ```
     pub fn encode(&self) -> [u8; ENTRY_BYTES] {
         let mut bytes = [0u8; ENTRY_BYTES];
         bytes[at::TYPE_GUID..at::TYPE_GUID + 16].copy_from_slice(&guid::to_disk(self.type_guid));

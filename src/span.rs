@@ -7,15 +7,17 @@
 //! plausible wrong bytes and the CRC blames a good table, so this is one tested function.
 //!
 //! ```
+//! # use globally_unique_id_partition_table::SpanError;
 //! # use globally_unique_id_partition_table::span::Span;
 //! // The primary header: LBA 1 of a 512-byte-block disk, fetched 4096 bytes at a time.
-//! let s = Span::covering(512, 512, 4096).unwrap();
+//! let s = Span::covering(512, 512, 4096)?;
 //! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 1, 512));
 //!
 //! // The whole 16 KiB entry array, starting at LBA 2: five transfer blocks, and the bytes we
 //! // want begin 1024 into the first of them.
-//! let s = Span::covering(2 * 512, 16384, 4096).unwrap();
+//! let s = Span::covering(2 * 512, 16384, 4096)?;
 //! assert_eq!((s.first_block(), s.blocks(), s.offset()), (0, 5, 1024));
+//! # Ok::<(), SpanError>(())
 //! ```
 
 use crate::SpanError;
@@ -57,10 +59,26 @@ impl Span {
     /// The blocks covering `length_bytes` bytes at `offset_bytes`, when the device moves
     /// `transfer_size_bytes` bytes at a time.
     ///
-    /// `Err(`[`SpanError::ZeroTransferSize`]`)` for a transfer size of zero,
-    /// `Err(`[`SpanError::ZeroLength`]`)` for a length of zero, and `Err` for any arithmetic that
-    /// would leave a `u64` or a `usize`. Refusing rather than saturating keeps a caller from
-    /// believing a shorter read than it asked for.
+    /// Refusing rather than saturating keeps a caller from believing a shorter read than it asked
+    /// for.
+    ///
+    /// # Errors
+    ///
+    /// [`SpanError::ZeroTransferSize`] when `transfer_size_bytes` is zero,
+    /// [`SpanError::ZeroLength`] when `length_bytes` is zero, [`SpanError::RangeOverflow`] when
+    /// the last wanted byte is past the end of a `u64`, [`SpanError::BlockOverflow`] when the run
+    /// of blocks is past the end of a `u64`, and [`SpanError::OffsetPastUsize`] when the offset
+    /// does not fit this host's `usize`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::SpanError;
+    /// use globally_unique_id_partition_table::span::Span;
+    /// let span = Span::covering(2 * 512, 16384, 4096)?;
+    /// assert_eq!((span.first_block(), span.blocks(), span.offset()), (0, 5, 1024));
+    /// # Ok::<(), SpanError>(())
+    /// ```
     pub const fn covering(
         offset_bytes: u64,
         length_bytes: u64,
@@ -95,12 +113,24 @@ impl Span {
     }
 
     /// How many bytes the buffer must hold: `blocks * transfer_size_bytes`.
-    /// `Err(`[`SpanError::ZeroTransferSize`]`)` for a transfer size of zero,
-    /// `Err(`[`SpanError::BufferOverflow`]`)` on overflow, and
-    /// `Err(`[`SpanError::BufferTooLarge`]`)` on a 32-bit host when the answer does not fit a
-    /// `usize`.
     ///
     /// Name: ratified 2026-12-27.
+    ///
+    /// # Errors
+    ///
+    /// [`SpanError::ZeroTransferSize`] when `transfer_size_bytes` is zero,
+    /// [`SpanError::BufferOverflow`] when the multiplication overflows a `u64`, and
+    /// [`SpanError::BufferTooLarge`] on a 32-bit host when the answer does not fit a `usize`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::SpanError;
+    /// use globally_unique_id_partition_table::span::Span;
+    /// let span = Span::covering(2 * 512, 16384, 4096)?;
+    /// assert_eq!(span.buffer_size_bytes(4096)?, 20480);
+    /// # Ok::<(), SpanError>(())
+    /// ```
     pub const fn buffer_size_bytes(&self, transfer_size_bytes: u64) -> Result<usize, SpanError> {
         if transfer_size_bytes == 0 {
             return Err(SpanError::ZeroTransferSize);

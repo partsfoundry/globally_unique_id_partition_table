@@ -17,6 +17,20 @@
 //! to name one. It is an opaque sixteen-byte identifier: the crate neither checks nor generates a
 //! version or a variant, and it adds only the on-disk byte order ([`guid::from_disk`] and
 //! [`guid::to_disk`]).
+//!
+//! # Examples
+//!
+//! ```
+//! use globally_unique_id_partition_table::PartitionTable;
+//! use globally_unique_id_partition_table::testing::sample_disk;
+//!
+//! let disk = sample_disk();
+//! let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+//! for (index, partition) in table.partitions() {
+//!     println!("{}: {} blocks", index + 1, partition.blocks()?);
+//! }
+//! # Ok::<(), Box<dyn core::error::Error>>(())
+//! ```
 
 //! Name: ratified 2026-12-03. "GUID partition table" and "globally unique ID" are both
 //! spoken, so the name expands all the way, with `id` spelled `id`. Refused `gpt` and
@@ -77,9 +91,16 @@ pub const ENTRY_ARRAY_BYTES: usize = DEFAULT_ENTRY_COUNT as usize * entry::ENTRY
 /// True if `logical_block_size_bytes` is a logical block size this crate accepts: a power of two
 /// from [`MINIMUM_BLOCK_BYTES`] to [`MAXIMUM_BLOCK_BYTES`].
 ///
-/// Block size is never a parameter in this crate's API. A caller passes the block it read, and the
-/// slice's own length is the block size, which removes a whole class of "we told it 512 and handed
-/// it 4096" bug.
+/// The parse, check and write functions take the block itself and use its length as the block
+/// size, while [`PartitionTable::create`] takes the logical block size its table counts in.
+///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::is_block_size_ok;
+/// assert!(is_block_size_ok(512));
+/// assert!(!is_block_size_ok(1000));
+/// ```
 pub const fn is_block_size_ok(logical_block_size_bytes: usize) -> bool {
     logical_block_size_bytes >= MINIMUM_BLOCK_BYTES
         && logical_block_size_bytes <= MAXIMUM_BLOCK_BYTES

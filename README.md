@@ -60,14 +60,14 @@ let disk = sample_disk();
 // the sample disk puts it at block 2.
 let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
 for (index, partition) in table.partitions() {
-    println!("{}: {} blocks", index + 1, partition.blocks().unwrap());
+    println!("{}: {} blocks", index + 1, partition.blocks()?);
 }
-# Ok::<(), globally_unique_id_partition_table::Error>(())
+# Ok::<(), Box<dyn core::error::Error>>(())
 ```
 
 The line that begins `# Ok` is a rustdoc doc-test line: rustdoc hides it in the rendered page and
 uses it to compile the example. To copy the block into a program, put it in a `main` that returns
-`Result<(), globally_unique_id_partition_table::Error>` and delete the `# ` that begins that line.
+`Result<(), Box<dyn core::error::Error>>` and delete the `# ` that begins that line.
 
 After `parse`, a caller runs the three checks the contract names: `check_disk_size` against the
 device, `check_backup` against the last block, and `check_protective_master_boot_record` against

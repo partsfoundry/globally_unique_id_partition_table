@@ -22,6 +22,16 @@ use crate::{Error, block_size_error, is_block_size_ok};
 /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
 /// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not a block this crate accepts.
 ///
+/// # Examples
+///
+/// ```
+/// # use globally_unique_id_partition_table::master_boot_record;
+/// let mut block = [0u8; 512];
+/// master_boot_record::write(&mut block, 131_072)?;
+/// assert_eq!(block[510..], [0x55, 0xAA]);
+/// # Ok::<(), globally_unique_id_partition_table::Error>(())
+/// ```
+///
 /// Name: ratified 2026-11-20.
 pub fn write(block: &mut [u8], block_count: u64) -> Result<(), Error> {
     let sector = first_sector(block)?;
@@ -40,6 +50,16 @@ pub fn write(block: &mut [u8], block_count: u64) -> Result<(), Error> {
 /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
 /// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not a block this crate accepts, and
 /// [`Error::MasterBootRecord`] with the first problem the record has.
+///
+/// # Examples
+///
+/// ```
+/// # use globally_unique_id_partition_table::master_boot_record;
+/// let mut block = [0u8; 512];
+/// master_boot_record::write(&mut block, 131_072)?;
+/// master_boot_record::validate(&block, 131_072)?;
+/// # Ok::<(), globally_unique_id_partition_table::Error>(())
+/// ```
 ///
 /// Name: ratified 2026-11-20.
 pub fn validate(block: &[u8], block_count: u64) -> Result<(), Error> {
