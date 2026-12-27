@@ -84,6 +84,18 @@ pub const fn is_block_size_ok(len: usize) -> bool {
     len >= MINIMUM_BLOCK_BYTES && len <= MAXIMUM_BLOCK_BYTES && len.is_power_of_two()
 }
 
+/// The refusal for a block size [`is_block_size_ok`] rejects: under the minimum, over the maximum,
+/// or not a power of two.
+pub(crate) fn block_size_error(size_bytes: usize) -> Error {
+    if size_bytes < MINIMUM_BLOCK_BYTES {
+        Error::BlockSizeTooSmall { size_bytes }
+    } else if size_bytes > MAXIMUM_BLOCK_BYTES {
+        Error::BlockSizeTooLarge { size_bytes }
+    } else {
+        Error::BlockSizeNotPowerOfTwo { size_bytes }
+    }
+}
+
 /// The protective MBR at LBA 0: one classic MBR record of type `0xEE` covering the whole disk, so
 /// a tool that predates GPT sees a disk entirely spoken for and does not offer to initialize it.
 /// The record and its check are [`::master_boot_record::protective`]'s; this module fits them to a
@@ -109,5 +121,8 @@ mod verification;
 mod error;
 mod table;
 
-pub use error::{BackupMismatch, EntryRangeError, Error, MasterBootRecordError, SpanError};
+pub use error::{
+    BackupMismatch, DiskSizeError, EntryNameBufferError, EntryNameError, EntryRangeError, Error,
+    MasterBootRecordError, SpanError,
+};
 pub use table::PartitionTable;

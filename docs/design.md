@@ -73,7 +73,7 @@ because real tools write 2048-aligned tables with gaps between the partitions.
 
 `entry_count * entry_size_bytes` taken from a hostile header overflows `usize` on a 32-bit target.
 `Header::entry_array_size_bytes` multiplies in `u64` and returns `None` when the product does not
-fit `usize`, and `check_entry_array` turns that into `Error::EntryCount`. Saturation would be
+fit `usize`, and `check_entry_array` turns that into `Error::EntryCountOverflow`. Saturation would be
 worse than an error: it would CRC a shorter buffer than the header claims and then declare the
 table good.
 

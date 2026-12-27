@@ -543,7 +543,10 @@ fn parse_backup_refuses_a_primary_a_wrong_size_and_a_damaged_array() {
 
     assert!(matches!(
         PartitionTable::parse_backup(header_block, array, BLOCKS),
-        Err(Error::NotBackup { claimed_block: 1 })
+        Err(Error::NotBackup {
+            claimed_block: 1,
+            ..
+        })
     ));
     assert!(matches!(
         PartitionTable::parse_backup(backup_header_block, backup_array, BLOCKS + 1),
@@ -563,20 +566,12 @@ fn a_table_cloned_onto_another_size_of_disk_is_refused_by_the_size_check() {
     let (header_block, array) = primary(SGDISK_HEAD);
     let table = PartitionTable::parse(header_block, array).unwrap();
     assert_eq!(table.check_disk_size(BLOCKS), Ok(()));
-    assert_eq!(
-        table.check_disk_size(BLOCKS * 2),
-        Err(Error::DiskSize {
-            header: BLOCKS,
-            device: BLOCKS * 2
-        })
-    );
-    assert_eq!(
-        table.check_disk_size(BLOCKS - 1),
-        Err(Error::DiskSize {
-            header: BLOCKS,
-            device: BLOCKS - 1
-        })
-    );
+    let wrong = table.check_disk_size(BLOCKS * 2).unwrap_err();
+    assert_eq!(wrong.header_blocks, BLOCKS);
+    assert_eq!(wrong.device_blocks, BLOCKS * 2);
+    let wrong = table.check_disk_size(BLOCKS - 1).unwrap_err();
+    assert_eq!(wrong.header_blocks, BLOCKS);
+    assert_eq!(wrong.device_blocks, BLOCKS - 1);
 }
 
 /// A record with a type and no blocks is noise a reader may skip, not a hybrid MBR.

@@ -7,7 +7,7 @@
 //! zero (the Apple fixture pins that), so find a partition by type or unique GUID.
 
 use crate::guid::{self, Uuid};
-use crate::{EntryRangeError, Error};
+use crate::{EntryNameBufferError, EntryNameError, EntryRangeError};
 
 /// Bytes per partition entry, and the only size anything writes. The spec permits larger (any
 /// multiple of 8 that is at least 128) so entries can grow; this crate reads a larger entry by
@@ -160,14 +160,14 @@ impl Entry {
         self.name
     }
 
-    /// The same entry with a label. `Err(`[`Error::NameTooLong`]`)` if the string does not fit in
-    /// [`NAME_UNITS`] UTF-16 code units, which is 36 for text in the Basic Multilingual Plane and
-    /// fewer once emoji get involved (each is a surrogate pair, so two units).
-    pub fn with_name(mut self, name: &str) -> Result<Entry, Error> {
+    /// The same entry with a label. `Err(`[`EntryNameError::NameTooLong`]`)` if the string does
+    /// not fit in [`NAME_UNITS`] UTF-16 code units, which is 36 for text in the Basic Multilingual
+    /// Plane and fewer once emoji get involved (each is a surrogate pair, so two units).
+    pub fn with_name(mut self, name: &str) -> Result<Entry, EntryNameError> {
         self.name = [0; NAME_UNITS];
         for (n, unit) in name.encode_utf16().enumerate() {
             if n == NAME_UNITS {
-                return Err(Error::NameTooLong);
+                return Err(EntryNameError::NameTooLong);
             }
             self.name[n] = unit;
         }
@@ -204,18 +204,18 @@ impl Entry {
 
     /// The label as UTF-8, written into `out`, returning how many bytes were written.
     ///
-    /// `Err(`[`Error::NameTooLong`]`)` if `out` is too small; 4 bytes per code unit
-    /// (`4 * NAME_UNITS` = 144) is always enough. An unpaired surrogate, which a hostile or
-    /// corrupt entry can carry, becomes the replacement character, `U+FFFD`: a malformed label is
-    /// no reason to hide a partition.
-    pub fn name_utf8(&self, out: &mut [u8]) -> Result<usize, Error> {
+    /// `Err(`[`EntryNameBufferError::NameBufferTooSmall`]`)` if `out` is too small; 4 bytes per
+    /// code unit (`4 * NAME_UNITS` = 144) is always enough. An unpaired surrogate, which a hostile
+    /// or corrupt entry can carry, becomes the replacement character, `U+FFFD`: a malformed label
+    /// is no reason to hide a partition.
+    pub fn name_utf8(&self, out: &mut [u8]) -> Result<usize, EntryNameBufferError> {
         let units = self.name.iter().position(|&u| u == 0).unwrap_or(NAME_UNITS);
         let mut written = 0;
         for ch in char::decode_utf16(self.name[..units].iter().copied()) {
             let ch = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
             let len = ch.len_utf8();
             if written + len > out.len() {
-                return Err(Error::NameTooLong);
+                return Err(EntryNameBufferError::NameBufferTooSmall);
             }
             ch.encode_utf8(&mut out[written..]);
             written += len;

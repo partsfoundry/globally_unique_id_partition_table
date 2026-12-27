@@ -441,7 +441,7 @@ fn one_entry_or_refused<'a>(_header: &Header, supplied: &'a [u8]) -> Result<&'a 
     if kani::any() {
         Ok(&supplied[..entry::ENTRY_BYTES])
     } else {
-        Err(Error::EntryCount(0))
+        Err(Error::ZeroEntryCount)
     }
 }
 
@@ -453,7 +453,10 @@ fn either_answer(_entries: &[u8], _entry_bytes: usize, _header: &Header) -> Resu
     if kani::any() {
         Ok(())
     } else {
-        Err(Error::PartitionRange { index: 0 })
+        Err(Error::PartitionRange {
+            index: 0,
+            offset: 0,
+        })
     }
 }
 

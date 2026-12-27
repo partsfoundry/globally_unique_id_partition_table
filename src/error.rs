@@ -9,15 +9,54 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// A buffer offered as one logical block is not a legal block size. See [`is_block_size_ok`](crate::is_block_size_ok).
-    BlockSize(usize),
+    /// A buffer offered as one logical block is under 512 bytes. See
+    /// [`is_block_size_ok`](crate::is_block_size_ok).
+    BlockSizeTooSmall {
+        /// The length of the block the caller supplied, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: usize,
+    },
+    /// A buffer offered as one logical block is over 4096 bytes. See
+    /// [`is_block_size_ok`](crate::is_block_size_ok).
+    BlockSizeTooLarge {
+        /// The length of the block the caller supplied, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: usize,
+    },
+    /// A buffer offered as one logical block is between 512 and 4096 bytes and is not a power of
+    /// two. See [`is_block_size_ok`](crate::is_block_size_ok).
+    BlockSizeNotPowerOfTwo {
+        /// The length of the block the caller supplied, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: usize,
+    },
     /// The eight bytes at offset 0 are not `EFI PART`. Usually means "this disk has no GPT",
     /// which is a normal answer rather than a corruption.
     Signature,
     /// A revision other than [`header::REVISION`](crate::header::REVISION). Refused rather than guessed at.
-    Revision(u32),
-    /// `HeaderSize` outside `92 ..= block_size_bytes`.
-    HeaderSize(u32),
+    Revision {
+        /// The revision the header declares.
+        ///
+        /// Name: ratified 2026-12-27.
+        found: u32,
+    },
+    /// `HeaderSize` is under 92 bytes.
+    HeaderSizeTooSmall {
+        /// The header size the header declares, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: u32,
+    },
+    /// `HeaderSize` is past the end of the block.
+    HeaderSizePastBlock {
+        /// The header size the header declares, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: u32,
+    },
     /// The reserved `u32` at offset 20 is not zero.
     ReservedNotZero,
     /// A non-zero byte after the header in its block, which UEFI 2.10 section 5.3.2 forbids.
@@ -29,24 +68,65 @@ pub enum Error {
         /// The CRC computed over the header bytes.
         computed: u32,
     },
-    /// `SizeOfPartitionEntry` is under 128 or is not a multiple of 8.
-    EntryBytes(u32),
-    /// `NumberOfPartitionEntries` is zero, or so large that the array cannot be addressed.
-    EntryCount(u32),
+    /// `SizeOfPartitionEntry` is under 128 bytes.
+    EntrySizeTooSmall {
+        /// The entry size the header declares, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: u32,
+    },
+    /// `SizeOfPartitionEntry` is not a multiple of 8.
+    EntrySizeNotMultipleOfEight {
+        /// The entry size the header declares, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        size_bytes: u32,
+    },
+    /// `NumberOfPartitionEntries` is zero.
+    ZeroEntryCount,
+    /// `NumberOfPartitionEntries` is so large that the array cannot be addressed.
+    EntryCountOverflow {
+        /// The entry count the header declares.
+        ///
+        /// Name: ratified 2026-12-27.
+        entry_count: u32,
+    },
     /// The caller supplied fewer entry-array bytes than the header says the array has. Not a
     /// corrupt disk: a caller that read too few blocks.
-    EntryArrayLen {
+    EntryArrayTruncated {
         /// The bytes the header says the array has.
-        need: usize,
+        ///
+        /// Name: ratified 2026-12-27.
+        needed_bytes: usize,
         /// The bytes the caller supplied.
-        have: usize,
+        ///
+        /// Name: ratified 2026-12-27.
+        supplied_length_bytes: usize,
     },
-    /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer that is
-    /// not a whole number of 128-byte entries, or is empty. The buffer's size *is*
-    /// `NumberOfPartitionEntries`, so it cannot be a fractional entry.
-    EntryArrayShape {
+    /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer
+    /// under one 128-byte entry.
+    EntryArrayTooShort {
         /// The length of the buffer the caller supplied, in bytes.
-        have: usize,
+        ///
+        /// Name: ratified 2026-12-27.
+        supplied_length_bytes: usize,
+    },
+    /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer
+    /// that is not a whole number of 128-byte entries. The buffer's size *is*
+    /// `NumberOfPartitionEntries`, so it cannot be a fractional entry.
+    EntryArrayNotWholeEntry {
+        /// The length of the buffer the caller supplied, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        supplied_length_bytes: usize,
+    },
+    /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer
+    /// holding more than `u32::MAX` entries.
+    EntryArrayTooManyEntries {
+        /// The length of the buffer the caller supplied, in bytes.
+        ///
+        /// Name: ratified 2026-12-27.
+        supplied_length_bytes: usize,
     },
     /// The entry array's CRC does not match the header's record of it. Either the array is
     /// corrupt or it was read from the wrong block: the header's array location is not always
@@ -71,14 +151,6 @@ pub enum Error {
         /// The block the header says it lives at.
         claimed_block: u64,
     },
-    /// The disk the header describes is not the size of the device.
-    /// See [`PartitionTable::check_disk_size`](crate::PartitionTable::check_disk_size).
-    DiskSize {
-        /// The blocks the header says the disk has.
-        header: u64,
-        /// The blocks the device has.
-        device: u64,
-    },
     /// `FirstUsableLBA` is above `LastUsableLBA`, so the disk has no usable blocks at all.
     UsableRange {
         /// The header's first usable block.
@@ -86,20 +158,38 @@ pub enum Error {
         /// The header's last usable block.
         last: u64,
     },
-    /// The table does not fit outside the usable range: either the primary array runs into
-    /// `FirstUsableLBA`, or `LastUsableLBA` runs into the backup array or header. A partition
-    /// placed in that space would be overwritten by the next table update.
-    TableOverlapsUsable,
+    /// The disk has no blocks at all.
+    ZeroBlockCount,
+    /// The table's address arithmetic overflows.
+    AddressOverflow,
+    /// The primary entry array sits at or below the header at LBA 1.
+    EntryArrayAtOrBelowHeader,
+    /// The primary table runs into the usable range.
+    PrimaryTableOverlapsUsable,
+    /// The usable range reaches the backup array.
+    UsableRangeReachesBackup,
+    /// The disk is shorter than its backup table.
+    DiskShorterThanBackup,
+    /// The backup entry array runs into the backup header.
+    BackupArrayOverlapsHeader,
     /// A used entry with `last_logical_block_address < first_logical_block_address`, which is not a partition.
     PartitionRange {
         /// The entry's zero-based index in the array.
         index: usize,
+        /// The entry's byte offset in the supplied array.
+        ///
+        /// Name: ratified 2026-12-27.
+        offset: usize,
     },
     /// A used entry that starts below `FirstUsableLBA` or ends above `LastUsableLBA`. This is the
     /// check that catches a table copied onto a smaller disk.
     PartitionOutsideUsable {
         /// The entry's zero-based index in the array.
         index: usize,
+        /// The entry's byte offset in the supplied array.
+        ///
+        /// Name: ratified 2026-12-27.
+        offset: usize,
     },
     /// Two used entries claim a block in common. Zero-indexed, and always reported with the lower
     /// index first.
@@ -108,6 +198,10 @@ pub enum Error {
         first: usize,
         /// The higher entry index.
         second: usize,
+        /// The higher entry's byte offset in the supplied array.
+        ///
+        /// Name: ratified 2026-12-27.
+        offset: usize,
     },
     /// The backup header disagrees with the primary about something they must agree on.
     Backup(BackupMismatch),
@@ -122,18 +216,61 @@ pub enum Error {
         /// The blocks the disk has.
         blocks: u64,
         /// The fewest blocks a table of this shape fits on.
-        need: u64,
+        ///
+        /// Name: ratified 2026-12-27.
+        needed_blocks: u64,
     },
     /// More partitions than the entry array has room for.
     TooManyPartitions {
         /// The partitions the caller supplied.
-        given: usize,
+        ///
+        /// Name: ratified 2026-12-27.
+        supplied_partitions: usize,
         /// The entries the array holds.
-        room: u32,
+        ///
+        /// Name: ratified 2026-12-27.
+        maximum_entries: u32,
     },
-    /// A partition name that does not fit in 36 UTF-16 code units, or an output buffer too small
-    /// to receive one.
+}
+
+/// The header and the device disagree about the disk's size.
+///
+/// Name: ratified 2026-12-27.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub struct DiskSizeError {
+    /// The blocks the header says the disk has.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub header_blocks: u64,
+    /// The blocks the device has.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub device_blocks: u64,
+}
+
+/// Why [`Entry::with_name`](crate::Entry::with_name) refused a partition name.
+///
+/// Name: ratified 2026-12-27.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub enum EntryNameError {
+    /// The name does not fit in 36 UTF-16 code units.
+    ///
+    /// Name: ratified 2026-12-27.
     NameTooLong,
+}
+
+/// Why [`Entry::name_utf8`](crate::Entry::name_utf8) refused an output buffer.
+///
+/// Name: ratified 2026-12-27.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub enum EntryNameBufferError {
+    /// The output buffer is too small for the partition name.
+    ///
+    /// Name: ratified 2026-12-27.
+    NameBufferTooSmall,
 }
 
 /// Which field the backup header disagreed with the primary on.
@@ -179,12 +316,6 @@ pub enum BackupMismatch {
     #[doc(alias = "PartitionEntryLBA")]
     EntryArrayLogicalBlockAddress,
 }
-
-/// What is wrong with the protective MBR:
-/// [`::master_boot_record::protective::ValidateError`], under the name this crate's
-/// [`Error::MasterBootRecord`] carries.
-#[doc(alias = "MBR")]
-pub use ::master_boot_record::protective::ValidateError as MasterBootRecordError;
 
 /// Why [`Span::covering`](crate::span::Span::covering) or
 /// [`Span::buffer_size_bytes`](crate::span::Span::buffer_size_bytes) refused a range.
@@ -239,6 +370,206 @@ pub enum EntryRangeError {
     SizeOverflow,
 }
 
+/// What is wrong with the protective MBR:
+/// [`::master_boot_record::protective::ValidateError`], under the name this crate's
+/// [`Error::MasterBootRecord`] carries.
+#[doc(alias = "MBR")]
+pub use ::master_boot_record::protective::ValidateError as MasterBootRecordError;
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Error::BlockSizeTooSmall { size_bytes } => {
+                write!(f, "logical block size {size_bytes} is under 512 bytes")
+            }
+            Error::BlockSizeTooLarge { size_bytes } => {
+                write!(f, "logical block size {size_bytes} is over 4096 bytes")
+            }
+            Error::BlockSizeNotPowerOfTwo { size_bytes } => {
+                write!(f, "logical block size {size_bytes} is not a power of two")
+            }
+            Error::Signature => f.write_str("no EFI PART signature: this is not a GPT header"),
+            Error::Revision { found } => write!(f, "GPT revision {found:#010x} is not 1.0"),
+            Error::HeaderSizeTooSmall { size_bytes } => {
+                write!(f, "header size {size_bytes} is under 92 bytes")
+            }
+            Error::HeaderSizePastBlock { size_bytes } => {
+                write!(f, "header size {size_bytes} is past the block")
+            }
+            Error::ReservedNotZero => {
+                f.write_str("the reserved word at header offset 20 is not zero")
+            }
+            Error::BlockTailNotZero => {
+                f.write_str("the reserved tail of the header block is not zero")
+            }
+            Error::HeaderCrc { stored, computed } => {
+                write!(f, "header CRC {stored:#010x}, computed {computed:#010x}")
+            }
+            Error::EntrySizeTooSmall { size_bytes } => {
+                write!(f, "entry size {size_bytes} is under 128 bytes")
+            }
+            Error::EntrySizeNotMultipleOfEight { size_bytes } => {
+                write!(f, "entry size {size_bytes} is not a multiple of 8")
+            }
+            Error::ZeroEntryCount => f.write_str("the entry count is zero"),
+            Error::EntryCountOverflow { entry_count } => {
+                write!(f, "entry count {entry_count} overflows the address space")
+            }
+            Error::EntryArrayTruncated {
+                needed_bytes,
+                supplied_length_bytes,
+            } => {
+                write!(
+                    f,
+                    "entry array needs {needed_bytes} bytes, {supplied_length_bytes} supplied"
+                )
+            }
+            Error::EntryArrayTooShort {
+                supplied_length_bytes,
+            } => {
+                write!(
+                    f,
+                    "{supplied_length_bytes} bytes is under one 128-byte entry"
+                )
+            }
+            Error::EntryArrayNotWholeEntry {
+                supplied_length_bytes,
+            } => {
+                write!(
+                    f,
+                    "{supplied_length_bytes} bytes is not a whole number of 128-byte entries"
+                )
+            }
+            Error::EntryArrayTooManyEntries {
+                supplied_length_bytes,
+            } => {
+                write!(
+                    f,
+                    "{supplied_length_bytes} bytes holds more than u32::MAX entries"
+                )
+            }
+            Error::EntryArrayCrc { stored, computed } => {
+                write!(
+                    f,
+                    "entry array CRC {stored:#010x}, computed {computed:#010x}"
+                )
+            }
+            Error::NotPrimary {
+                my_logical_block_address,
+            } => {
+                write!(
+                    f,
+                    "header says it lives at LBA {my_logical_block_address}, not 1"
+                )
+            }
+            Error::NotBackup { claimed_block } => {
+                write!(
+                    f,
+                    "header says it lives at LBA {claimed_block}, not the last block"
+                )
+            }
+            Error::UsableRange { first, last } => {
+                write!(f, "usable range {first}..={last} is empty")
+            }
+            Error::ZeroBlockCount => f.write_str("the disk has no blocks"),
+            Error::AddressOverflow => f.write_str("the table's address arithmetic overflows"),
+            Error::EntryArrayAtOrBelowHeader => {
+                f.write_str("the primary entry array is at or below the header")
+            }
+            Error::PrimaryTableOverlapsUsable => {
+                f.write_str("the primary table runs into the usable range")
+            }
+            Error::UsableRangeReachesBackup => {
+                f.write_str("the usable range reaches the backup array")
+            }
+            Error::DiskShorterThanBackup => {
+                f.write_str("the disk is shorter than its backup table")
+            }
+            Error::BackupArrayOverlapsHeader => {
+                f.write_str("the backup entry array runs into the backup header")
+            }
+            Error::PartitionRange { index, offset } => {
+                write!(
+                    f,
+                    "partition {index} ends before it starts at byte offset {offset}"
+                )
+            }
+            Error::PartitionOutsideUsable { index, offset } => {
+                write!(
+                    f,
+                    "partition {index} is outside the usable range at byte offset {offset}"
+                )
+            }
+            Error::PartitionsOverlap {
+                first,
+                second,
+                offset,
+            } => {
+                write!(
+                    f,
+                    "partitions {first} and {second} overlap at byte offset {offset}"
+                )
+            }
+            Error::Backup(m) => write!(f, "the backup header disagrees about {m}"),
+            Error::MasterBootRecord(p) => write!(f, "the protective MBR is wrong: {p}"),
+            Error::DiskTooSmall {
+                blocks,
+                needed_blocks,
+            } => {
+                write!(
+                    f,
+                    "{blocks} blocks is too small for a GPT, {needed_blocks} needed"
+                )
+            }
+            Error::TooManyPartitions {
+                supplied_partitions,
+                maximum_entries,
+            } => {
+                write!(
+                    f,
+                    "{supplied_partitions} partitions, room for {maximum_entries}"
+                )
+            }
+        }
+    }
+}
+
+impl core::error::Error for Error {}
+
+impl core::fmt::Display for DiskSizeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "the header describes {} blocks, the device has {}",
+            self.header_blocks, self.device_blocks
+        )
+    }
+}
+
+impl core::error::Error for DiskSizeError {}
+
+impl core::fmt::Display for EntryNameError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            EntryNameError::NameTooLong => "the partition name does not fit 36 UTF-16 code units",
+        })
+    }
+}
+
+impl core::error::Error for EntryNameError {}
+
+impl core::fmt::Display for EntryNameBufferError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            EntryNameBufferError::NameBufferTooSmall => {
+                "the output buffer is too small for the partition name"
+            }
+        })
+    }
+}
+
+impl core::error::Error for EntryNameBufferError {}
+
 impl core::fmt::Display for SpanError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
@@ -268,85 +599,6 @@ impl core::fmt::Display for EntryRangeError {
 
 impl core::error::Error for EntryRangeError {}
 
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Error::BlockSize(n) => write!(
-                f,
-                "{n} is not a logical block size (512..=4096, a power of two)"
-            ),
-            Error::Signature => f.write_str("no EFI PART signature: this is not a GPT header"),
-            Error::Revision(r) => write!(f, "GPT revision {r:#010x} is not 1.0"),
-            Error::HeaderSize(n) => write!(f, "header size {n} is outside 92..=block size"),
-            Error::ReservedNotZero => {
-                f.write_str("the reserved word at header offset 20 is not zero")
-            }
-            Error::BlockTailNotZero => {
-                f.write_str("the reserved tail of the header block is not zero")
-            }
-            Error::HeaderCrc { stored, computed } => {
-                write!(f, "header CRC {stored:#010x}, computed {computed:#010x}")
-            }
-            Error::EntryBytes(n) => write!(f, "entry size {n} is under 128 or not a multiple of 8"),
-            Error::EntryCount(n) => write!(f, "entry count {n} is unusable"),
-            Error::EntryArrayLen { need, have } => {
-                write!(f, "entry array needs {need} bytes, {have} supplied")
-            }
-            Error::EntryArrayShape { have } => {
-                write!(f, "{have} bytes is not a whole number of 128-byte entries")
-            }
-            Error::EntryArrayCrc { stored, computed } => {
-                write!(
-                    f,
-                    "entry array CRC {stored:#010x}, computed {computed:#010x}"
-                )
-            }
-            Error::NotPrimary {
-                my_logical_block_address,
-            } => {
-                write!(
-                    f,
-                    "header says it lives at LBA {my_logical_block_address}, not 1"
-                )
-            }
-            Error::NotBackup { claimed_block } => {
-                write!(
-                    f,
-                    "header says it lives at LBA {claimed_block}, not the last block"
-                )
-            }
-            Error::DiskSize { header, device } => {
-                write!(
-                    f,
-                    "the header describes {header} blocks, the device has {device}"
-                )
-            }
-            Error::UsableRange { first, last } => {
-                write!(f, "usable range {first}..={last} is empty")
-            }
-            Error::TableOverlapsUsable => f.write_str("the table and the usable range overlap"),
-            Error::PartitionRange { index } => write!(f, "partition {index} ends before it starts"),
-            Error::PartitionOutsideUsable { index } => {
-                write!(f, "partition {index} is outside the usable range")
-            }
-            Error::PartitionsOverlap { first, second } => {
-                write!(f, "partitions {first} and {second} overlap")
-            }
-            Error::Backup(m) => write!(f, "the backup header disagrees about {m}"),
-            Error::MasterBootRecord(p) => write!(f, "the protective MBR is wrong: {p}"),
-            Error::DiskTooSmall { blocks, need } => {
-                write!(f, "{blocks} blocks is too small for a GPT, {need} needed")
-            }
-            Error::TooManyPartitions { given, room } => {
-                write!(f, "{given} partitions, room for {room}")
-            }
-            Error::NameTooLong => f.write_str("a partition name does not fit"),
-        }
-    }
-}
-
-impl core::error::Error for Error {}
-
 impl core::fmt::Display for BackupMismatch {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
@@ -371,26 +623,54 @@ mod tests {
 
     use super::*;
 
+    fn assert_messages_distinct<T: core::fmt::Display + core::fmt::Debug>(all: &[T]) {
+        let rendered: Vec<String> = all.iter().map(ToString::to_string).collect();
+        for (i, a) in rendered.iter().enumerate() {
+            assert!(!a.is_empty(), "{:?} renders nothing", all[i]);
+            for (j, b) in rendered.iter().enumerate().skip(i + 1) {
+                assert_ne!(a, b, "{:?} and {:?} read the same", all[i], all[j]);
+            }
+        }
+    }
+
     /// **Every refusal reads as its own sentence.** The message is what a person sees when a disk
     /// will not open, so two checks that rendered the same text would leave them unable to tell
     /// which one failed. One value of every variant, each rendered, and no two alike.
     #[test]
     fn every_refusal_renders_a_distinct_message() {
         let all = [
-            Error::BlockSize(1000),
+            Error::BlockSizeTooSmall { size_bytes: 100 },
+            Error::BlockSizeTooLarge { size_bytes: 8192 },
+            Error::BlockSizeNotPowerOfTwo { size_bytes: 1000 },
             Error::Signature,
-            Error::Revision(2),
-            Error::HeaderSize(10),
+            Error::Revision { found: 2 },
+            Error::HeaderSizeTooSmall { size_bytes: 10 },
+            Error::HeaderSizePastBlock { size_bytes: 513 },
             Error::ReservedNotZero,
             Error::BlockTailNotZero,
             Error::HeaderCrc {
                 stored: 1,
                 computed: 2,
             },
-            Error::EntryBytes(7),
-            Error::EntryCount(0),
-            Error::EntryArrayLen { need: 2, have: 1 },
-            Error::EntryArrayShape { have: 3 },
+            Error::EntrySizeTooSmall { size_bytes: 7 },
+            Error::EntrySizeNotMultipleOfEight { size_bytes: 132 },
+            Error::ZeroEntryCount,
+            Error::EntryCountOverflow {
+                entry_count: 0xFFFF_FFFF,
+            },
+            Error::EntryArrayTruncated {
+                needed_bytes: 2,
+                supplied_length_bytes: 1,
+            },
+            Error::EntryArrayTooShort {
+                supplied_length_bytes: 1,
+            },
+            Error::EntryArrayNotWholeEntry {
+                supplied_length_bytes: 3,
+            },
+            Error::EntryArrayTooManyEntries {
+                supplied_length_bytes: usize::MAX,
+            },
             Error::EntryArrayCrc {
                 stored: 1,
                 computed: 2,
@@ -399,36 +679,79 @@ mod tests {
                 my_logical_block_address: 9,
             },
             Error::NotBackup { claimed_block: 9 },
-            Error::DiskSize {
-                header: 8,
-                device: 9,
-            },
             Error::UsableRange { first: 5, last: 4 },
-            Error::TableOverlapsUsable,
-            Error::PartitionRange { index: 1 },
-            Error::PartitionOutsideUsable { index: 1 },
+            Error::ZeroBlockCount,
+            Error::AddressOverflow,
+            Error::EntryArrayAtOrBelowHeader,
+            Error::PrimaryTableOverlapsUsable,
+            Error::UsableRangeReachesBackup,
+            Error::DiskShorterThanBackup,
+            Error::BackupArrayOverlapsHeader,
+            Error::PartitionRange {
+                index: 1,
+                offset: 2,
+            },
+            Error::PartitionOutsideUsable {
+                index: 1,
+                offset: 2,
+            },
             Error::PartitionsOverlap {
                 first: 0,
                 second: 1,
+                offset: 2,
             },
             Error::Backup(BackupMismatch::DiskGuid),
             Error::MasterBootRecord(MasterBootRecordError::Signature),
             Error::DiskTooSmall {
                 blocks: 1,
-                need: 68,
+                needed_blocks: 68,
             },
             Error::TooManyPartitions {
-                given: 200,
-                room: 128,
+                supplied_partitions: 200,
+                maximum_entries: 128,
             },
-            Error::NameTooLong,
         ];
-        let rendered: Vec<String> = all.iter().map(ToString::to_string).collect();
-        for (i, a) in rendered.iter().enumerate() {
-            assert!(!a.is_empty(), "{:?} renders nothing", all[i]);
-            for (j, b) in rendered.iter().enumerate().skip(i + 1) {
-                assert_ne!(a, b, "{:?} and {:?} read the same", all[i], all[j]);
-            }
-        }
+        assert_messages_distinct(&all);
+    }
+
+    #[test]
+    fn the_value_error_types_render_distinct_messages() {
+        assert_messages_distinct(&[
+            SpanError::ZeroTransferSize,
+            SpanError::ZeroLength,
+            SpanError::RangeOverflow,
+            SpanError::BlockOverflow,
+            SpanError::OffsetPastUsize,
+            SpanError::BufferOverflow,
+            SpanError::BufferTooLarge,
+        ]);
+        assert_messages_distinct(&[
+            EntryRangeError::EndsBeforeStart,
+            EntryRangeError::SizeOverflow,
+        ]);
+        assert_messages_distinct(&[EntryNameError::NameTooLong]);
+        assert_messages_distinct(&[EntryNameBufferError::NameBufferTooSmall]);
+        assert_messages_distinct(&[DiskSizeError {
+            header_blocks: 8,
+            device_blocks: 9,
+        }]);
+        assert_messages_distinct(&[
+            BackupMismatch::MyLogicalBlockAddress,
+            BackupMismatch::AlternateLogicalBlockAddress,
+            BackupMismatch::DiskGuid,
+            BackupMismatch::FirstUsableLogicalBlockAddress,
+            BackupMismatch::LastUsableLogicalBlockAddress,
+            BackupMismatch::EntryCount,
+            BackupMismatch::EntryBytes,
+            BackupMismatch::EntryArrayCrc,
+            BackupMismatch::EntryArrayLogicalBlockAddress,
+        ]);
+        assert_messages_distinct(&[
+            MasterBootRecordError::Signature,
+            MasterBootRecordError::NoProtectiveRecord,
+            MasterBootRecordError::DuplicateRecord { index: 1 },
+            MasterBootRecordError::StartLogicalBlockAddress(2),
+            MasterBootRecordError::SizeBlocks(3),
+        ]);
     }
 }

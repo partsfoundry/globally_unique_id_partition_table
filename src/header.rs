@@ -7,7 +7,7 @@
 
 use crate::crc::crc32_pieces;
 use crate::guid::{self, Uuid};
-use crate::{Error, is_block_size_ok};
+use crate::{Error, block_size_error, is_block_size_ok};
 
 /// `EFI PART`, the eight bytes at offset 0 of every GPT header.
 pub const SIGNATURE: [u8; 8] = *b"EFI PART";
@@ -179,18 +179,25 @@ impl Header {
     /// Name: ratified 2026-11-20.
     pub(crate) fn decode_checks(block: &[u8]) -> Result<usize, Error> {
         if !is_block_size_ok(block.len()) {
-            return Err(Error::BlockSize(block.len()));
+            return Err(block_size_error(block.len()));
         }
         if block[at::SIGNATURE..at::SIGNATURE + 8] != SIGNATURE {
             return Err(Error::Signature);
         }
         let revision = le32(block, at::REVISION);
         if revision != REVISION {
-            return Err(Error::Revision(revision));
+            return Err(Error::Revision { found: revision });
         }
         let header_size = le32(block, at::HEADER_BYTES);
-        if header_size < HEADER_BYTES || header_size as usize > block.len() {
-            return Err(Error::HeaderSize(header_size));
+        if header_size < HEADER_BYTES {
+            return Err(Error::HeaderSizeTooSmall {
+                size_bytes: header_size,
+            });
+        }
+        if header_size as usize > block.len() {
+            return Err(Error::HeaderSizePastBlock {
+                size_bytes: header_size,
+            });
         }
         if le32(block, at::RESERVED) != 0 {
             return Err(Error::ReservedNotZero);
@@ -241,7 +248,7 @@ impl Header {
     /// zero and a caller handing us a buffer with a previous header in it is the normal case.
     pub fn encode_into(&self, block: &mut [u8]) -> Result<(), Error> {
         if !is_block_size_ok(block.len()) {
-            return Err(Error::BlockSize(block.len()));
+            return Err(block_size_error(block.len()));
         }
         self.encode_fields(block);
         let crc = header_crc(&block[..HEADER_BYTES as usize]);

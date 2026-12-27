@@ -7,8 +7,9 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, EntryRangeError, Error, Header,
-    MasterBootRecordError, PartitionTable, entry, is_block_size_ok, master_boot_record, testing,
+    DEFAULT_ENTRY_COUNT, ENTRY_ARRAY_BYTES, Entry, EntryNameBufferError, EntryNameError,
+    EntryRangeError, Error, Header, MasterBootRecordError, PartitionTable, entry, is_block_size_ok,
+    master_boot_record, testing,
 };
 use uuid::Uuid;
 
@@ -126,34 +127,40 @@ fn a_4k_native_disk_works_and_the_geometry_moves() {
 fn partitions_that_share_one_block_overlap() {
     let a = Entry::new(types::LINUX_FILESYSTEM, PART, 2048, 4096);
     let touching = Entry::new(types::LINUX_FILESYSTEM, PART, 4096, 8192);
-    assert_eq!(
-        build(&[a, touching]).err(),
-        Some(Error::PartitionsOverlap {
+    assert!(matches!(
+        build(&[a, touching]),
+        Err(Error::PartitionsOverlap {
             first: 0,
-            second: 1
+            second: 1,
+            offset: 128,
+            ..
         })
-    );
+    ));
 
     let adjacent = Entry::new(types::LINUX_FILESYSTEM, PART, 4097, 8192);
     assert!(build(&[a, adjacent]).is_ok(), "abutting is not overlapping");
 
     // Order does not matter: the pair is caught whichever way round it is given.
-    assert_eq!(
-        build(&[touching, a]).err(),
-        Some(Error::PartitionsOverlap {
+    assert!(matches!(
+        build(&[touching, a]),
+        Err(Error::PartitionsOverlap {
             first: 0,
-            second: 1
+            second: 1,
+            offset: 128,
+            ..
         })
-    );
+    ));
     // Nor does distance in the array: entry 0 against entry 3, with holes between.
     let far = [a, Entry::UNUSED, Entry::UNUSED, touching];
-    assert_eq!(
-        build(&far).err(),
-        Some(Error::PartitionsOverlap {
+    assert!(matches!(
+        build(&far),
+        Err(Error::PartitionsOverlap {
             first: 0,
-            second: 3
+            second: 3,
+            offset: 384,
+            ..
         })
-    );
+    ));
 }
 
 /// An unused entry overlaps nothing, whatever its LBA fields say. A wiped entry can keep its old
@@ -178,23 +185,35 @@ fn an_unused_entry_is_not_a_partition_however_it_looks() {
 fn a_partition_outside_the_usable_range_is_refused() {
     // Below first_usable_logical_block_address, which is 34: that is where the table itself lives.
     let low = Entry::new(types::LINUX_FILESYSTEM, PART, 33, 4096);
-    assert_eq!(
-        build(&[low]).err(),
-        Some(Error::PartitionOutsideUsable { index: 0 })
-    );
+    assert!(matches!(
+        build(&[low]),
+        Err(Error::PartitionOutsideUsable {
+            index: 0,
+            offset: 0,
+            ..
+        })
+    ));
 
     // Past last_usable_logical_block_address, the check that catches a table cloned onto a smaller disk.
     let high = Entry::new(types::LINUX_FILESYSTEM, PART, 2048, BLOCKS - 33);
-    assert_eq!(
-        build(&[high]).err(),
-        Some(Error::PartitionOutsideUsable { index: 0 })
-    );
+    assert!(matches!(
+        build(&[high]),
+        Err(Error::PartitionOutsideUsable {
+            index: 0,
+            offset: 0,
+            ..
+        })
+    ));
 
     let backwards = Entry::new(types::LINUX_FILESYSTEM, PART, 4096, 2048);
-    assert_eq!(
-        build(&[backwards]).err(),
-        Some(Error::PartitionRange { index: 0 })
-    );
+    assert!(matches!(
+        build(&[backwards]),
+        Err(Error::PartitionRange {
+            index: 0,
+            offset: 0,
+            ..
+        })
+    ));
 
     // The boundaries themselves are allowed, which is the other half of the claim.
     let exact = Entry::new(types::LINUX_FILESYSTEM, PART, 34, BLOCKS - 34);
@@ -229,13 +248,14 @@ fn a_partition_of_exactly_one_block_is_legal() {
 #[test]
 fn a_disk_too_small_for_its_own_table_is_refused() {
     let mut array = [0u8; ENTRY_ARRAY_BYTES];
-    assert_eq!(
-        PartitionTable::create(DISK, BLOCK, 67, &[], &mut array).err(),
-        Some(Error::DiskTooSmall {
+    assert!(matches!(
+        PartitionTable::create(DISK, BLOCK, 67, &[], &mut array),
+        Err(Error::DiskTooSmall {
             blocks: 67,
-            need: 68
+            needed_blocks: 68,
+            ..
         })
-    );
+    ));
     let table = PartitionTable::create(DISK, BLOCK, 68, &[], &mut array).unwrap();
     assert_eq!(table.first_usable_logical_block_address(), 34);
     assert_eq!(
@@ -254,17 +274,24 @@ fn the_entry_array_buffer_sets_the_entry_count() {
     assert_eq!(table.first_usable_logical_block_address(), 3);
 
     let mut ragged = [0u8; 100];
-    assert_eq!(
-        PartitionTable::create(DISK, BLOCK, 1024, &[], &mut ragged).err(),
-        Some(Error::EntryArrayShape { have: 100 })
-    );
+    assert!(matches!(
+        PartitionTable::create(DISK, BLOCK, 1024, &[], &mut ragged),
+        Err(Error::EntryArrayTooShort {
+            supplied_length_bytes: 100,
+            ..
+        })
+    ));
 
     let mut four = [0u8; 4 * entry::ENTRY_BYTES];
     let five = [Entry::new(types::LINUX_FILESYSTEM, PART, 10, 20); 5];
-    assert_eq!(
-        PartitionTable::create(DISK, BLOCK, 1024, &five, &mut four).err(),
-        Some(Error::TooManyPartitions { given: 5, room: 4 })
-    );
+    assert!(matches!(
+        PartitionTable::create(DISK, BLOCK, 1024, &five, &mut four),
+        Err(Error::TooManyPartitions {
+            supplied_partitions: 5,
+            maximum_entries: 4,
+            ..
+        })
+    ));
 }
 
 /// **Every single-byte corruption of a table, complete.** Every byte of the header block and every
@@ -332,12 +359,13 @@ fn every_single_byte_corruption_of_a_small_table_is_caught() {
 #[test]
 fn the_backup_header_is_not_a_primary() {
     let disk = build(&[Entry::new(types::LINUX_FILESYSTEM, PART, 2048, 4096)]).unwrap();
-    assert_eq!(
-        PartitionTable::parse(disk.backup(), &disk.array).err(),
-        Some(Error::NotPrimary {
-            my_logical_block_address: BLOCKS - 1
-        })
-    );
+    assert!(matches!(
+        PartitionTable::parse(disk.backup(), &disk.array),
+        Err(Error::NotPrimary {
+            my_logical_block_address,
+            ..
+        }) if my_logical_block_address == BLOCKS - 1
+    ));
     // It is still a valid header on its own terms, which is why the check has to be explicit.
     assert!(Header::decode(disk.backup()).is_ok());
 }
@@ -345,13 +373,14 @@ fn the_backup_header_is_not_a_primary() {
 #[test]
 fn a_short_entry_array_is_a_caller_error_not_a_corrupt_disk() {
     let disk = build(&[Entry::new(types::LINUX_FILESYSTEM, PART, 2048, 4096)]).unwrap();
-    assert_eq!(
-        PartitionTable::parse(disk.header(), &disk.array[..ENTRY_ARRAY_BYTES - 1]).err(),
-        Some(Error::EntryArrayLen {
-            need: ENTRY_ARRAY_BYTES,
-            have: ENTRY_ARRAY_BYTES - 1
-        })
-    );
+    assert!(matches!(
+        PartitionTable::parse(disk.header(), &disk.array[..ENTRY_ARRAY_BYTES - 1]),
+        Err(Error::EntryArrayTruncated {
+            needed_bytes: ENTRY_ARRAY_BYTES,
+            supplied_length_bytes,
+            ..
+        }) if supplied_length_bytes == ENTRY_ARRAY_BYTES - 1
+    ));
     // Extra bytes are fine: a caller reading whole blocks usually has some.
     let mut padded = [0u8; ENTRY_ARRAY_BYTES + 512];
     padded[..ENTRY_ARRAY_BYTES].copy_from_slice(&disk.array);
@@ -369,24 +398,33 @@ fn a_header_that_is_not_a_header_says_so() {
 
     block = good;
     block[8..12].copy_from_slice(&0x0002_0000u32.to_le_bytes());
-    assert_eq!(
-        Header::decode(&block).err(),
-        Some(Error::Revision(0x0002_0000))
-    );
+    assert!(matches!(
+        Header::decode(&block),
+        Err(Error::Revision {
+            found: 0x0002_0000,
+            ..
+        })
+    ));
 
     block = good;
     block[12..16].copy_from_slice(&91u32.to_le_bytes());
-    assert_eq!(Header::decode(&block).err(), Some(Error::HeaderSize(91)));
+    assert!(matches!(
+        Header::decode(&block),
+        Err(Error::HeaderSizeTooSmall { size_bytes: 91, .. })
+    ));
 
     block = good;
     block[20] = 1;
     assert_eq!(Header::decode(&block).err(), Some(Error::ReservedNotZero));
 
     // A buffer that is not one logical block.
-    assert_eq!(
-        Header::decode(&block[..100]).err(),
-        Some(Error::BlockSize(100))
-    );
+    assert!(matches!(
+        Header::decode(&block[..100]),
+        Err(Error::BlockSizeTooSmall {
+            size_bytes: 100,
+            ..
+        })
+    ));
     assert_eq!(Header::decode(&[0u8; 1024]).err(), Some(Error::Signature));
 }
 
@@ -428,14 +466,20 @@ fn the_protective_mbr_fits_any_accepted_block_and_refuses_the_rest() {
     assert!(big[512..].iter().all(|&b| b == 0));
 
     let mut odd = [0u8; 1000];
-    assert_eq!(
+    assert!(matches!(
         master_boot_record::write(&mut odd, BLOCKS),
-        Err(Error::BlockSize(1000))
-    );
-    assert_eq!(
+        Err(Error::BlockSizeNotPowerOfTwo {
+            size_bytes: 1000,
+            ..
+        })
+    ));
+    assert!(matches!(
         master_boot_record::validate(&odd, BLOCKS),
-        Err(Error::BlockSize(1000))
-    );
+        Err(Error::BlockSizeNotPowerOfTwo {
+            size_bytes: 1000,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -523,12 +567,12 @@ fn names_survive_utf16_and_hostile_bytes_do_not_break_reading() {
     assert!(base.with_name(&"a".repeat(36)).is_ok());
     assert_eq!(
         base.with_name(&"a".repeat(37)).err(),
-        Some(Error::NameTooLong)
+        Some(EntryNameError::NameTooLong)
     );
     assert!(base.with_name(&"\u{1F600}".repeat(18)).is_ok());
     assert_eq!(
         base.with_name(&"\u{1F600}".repeat(19)).err(),
-        Some(Error::NameTooLong)
+        Some(EntryNameError::NameTooLong)
     );
 
     // The name field starts at UEFI 2.10 section 5.3.3's entry offset 56.
@@ -543,7 +587,7 @@ fn names_survive_utf16_and_hostile_bytes_do_not_break_reading() {
     let named = base.with_name("data volume").unwrap();
     assert_eq!(
         named.name_utf8(&mut [0u8; 4]).err(),
-        Some(Error::NameTooLong)
+        Some(EntryNameBufferError::NameBufferTooSmall)
     );
 }
 
@@ -658,13 +702,14 @@ fn a_one_block_usable_range_is_a_range_and_a_backwards_one_is_not() {
         None
     );
     // first > last is no range at all.
-    assert_eq!(
-        parse_patched(|b| set_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS, PRIMARY_END - 1)).err(),
-        Some(Error::UsableRange {
-            first: PRIMARY_END,
-            last: PRIMARY_END - 1
-        })
-    );
+    assert!(matches!(
+        parse_patched(|b| set_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS, PRIMARY_END - 1)),
+        Err(Error::UsableRange {
+            first,
+            last,
+            ..
+        }) if first == PRIMARY_END && last == PRIMARY_END - 1
+    ));
 }
 
 #[test]
@@ -678,7 +723,7 @@ fn the_usable_range_may_start_after_the_table_but_not_inside_it() {
     // A usable range that starts on the entry array's last block is an overlap.
     assert_eq!(
         parse_patched(|b| set_u64(b, FIRST_USABLE_LOGICAL_BLOCK_ADDRESS, PRIMARY_END - 1)).err(),
-        Some(Error::TableOverlapsUsable)
+        Some(Error::PrimaryTableOverlapsUsable)
     );
 }
 
@@ -692,7 +737,7 @@ fn a_disk_with_no_room_for_the_backup_is_refused() {
             set_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS, PRIMARY_END);
         })
         .err(),
-        Some(Error::TableOverlapsUsable)
+        Some(Error::DiskShorterThanBackup)
     );
 }
 
@@ -710,28 +755,34 @@ fn the_usable_range_stops_before_the_backup_array() {
     // Equal to the backup array's first block: refused.
     assert_eq!(
         parse_patched(|b| set_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS, BACKUP_ARRAY_FIRST)).err(),
-        Some(Error::TableOverlapsUsable)
+        Some(Error::UsableRangeReachesBackup)
     );
     // Past it, likewise.
     assert_eq!(
         parse_patched(|b| set_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS, BACKUP_ARRAY_FIRST + 1))
             .err(),
-        Some(Error::TableOverlapsUsable)
+        Some(Error::UsableRangeReachesBackup)
     );
 }
 
 #[test]
 fn the_entry_array_shape_guards_are_exact() {
     // Empty is not a shape: there is no entry count to derive.
-    assert_eq!(
-        PartitionTable::create(DISK, BLOCK, BLOCKS, &[], &mut []).err(),
-        Some(Error::EntryArrayShape { have: 0 })
-    );
+    assert!(matches!(
+        PartitionTable::create(DISK, BLOCK, BLOCKS, &[], &mut []),
+        Err(Error::EntryArrayTooShort {
+            supplied_length_bytes: 0,
+            ..
+        })
+    ));
     // Longer than an entry but not a whole number of them.
-    assert_eq!(
-        PartitionTable::create(DISK, BLOCK, BLOCKS, &[], &mut [0u8; 200]).err(),
-        Some(Error::EntryArrayShape { have: 200 })
-    );
+    assert!(matches!(
+        PartitionTable::create(DISK, BLOCK, BLOCKS, &[], &mut [0u8; 200]),
+        Err(Error::EntryArrayNotWholeEntry {
+            supplied_length_bytes: 200,
+            ..
+        })
+    ));
     // Exactly one entry is the smallest legal array, and it holds exactly one partition.
     let one = Entry::new(types::LINUX_FILESYSTEM, PART, 2048, 4096);
     let mut array = [0u8; entry::ENTRY_BYTES];
@@ -769,14 +820,13 @@ fn entry_sizes_other_than_128_are_judged_not_assumed() {
         None
     );
     // 256 entries of 64 bytes: under the 128-byte floor.
-    assert_eq!(
+    assert!(matches!(
         parse_patched(|b| {
             b[80..84].copy_from_slice(&256u32.to_le_bytes());
             b[84..88].copy_from_slice(&64u32.to_le_bytes());
-        })
-        .err(),
-        Some(Error::EntryBytes(64))
-    );
+        }),
+        Err(Error::EntrySizeTooSmall { size_bytes: 64, .. })
+    ));
 }
 
 /// A header may claim every byte of its block: `header_size == block size` leaves no reserved
@@ -828,8 +878,8 @@ fn a_protective_record_in_a_later_slot_is_still_protective() {
 #[test]
 fn an_error_formats_to_its_own_words() {
     assert_eq!(
-        Error::BlockSize(100).to_string(),
-        "100 is not a logical block size (512..=4096, a power of two)"
+        Header::decode(&[0u8; 100]).unwrap_err().to_string(),
+        "logical block size 100 is under 512 bytes"
     );
 }
 
@@ -872,7 +922,10 @@ fn an_exact_fit_name_buffer_is_enough() {
     assert_eq!(e.name_utf8(&mut exact), Ok(3));
     assert_eq!(&exact, b"abc");
     let mut short = [0u8; 2];
-    assert_eq!(e.name_utf8(&mut short), Err(Error::NameTooLong));
+    assert_eq!(
+        e.name_utf8(&mut short),
+        Err(EntryNameBufferError::NameBufferTooSmall)
+    );
 }
 
 /// A GUID prints as the string a person looks up in `sgdisk -i`, uppercase, through `{:X}`, the
@@ -962,7 +1015,10 @@ fn parse_backup_bounds_the_backup_array_on_both_sides() {
     // One block of slack between the last usable block and the array, and the array ends a block
     // before the backup header.
     assert_eq!(parse(array - 1, usable - 1), Ok(()));
-    assert_eq!(parse(array + 1, usable), Err(Error::TableOverlapsUsable));
+    assert_eq!(
+        parse(array + 1, usable),
+        Err(Error::BackupArrayOverlapsHeader)
+    );
     // Ends in time, but starts inside the usable range.
-    assert_eq!(parse(usable, usable), Err(Error::TableOverlapsUsable));
+    assert_eq!(parse(usable, usable), Err(Error::UsableRangeReachesBackup));
 }

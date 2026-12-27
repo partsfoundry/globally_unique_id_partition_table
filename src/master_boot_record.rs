@@ -8,7 +8,7 @@ pub use ::master_boot_record::protective::PROTECTIVE_OPERATING_SYSTEM_TYPE;
 
 #[cfg(doc)]
 use crate::MasterBootRecordError;
-use crate::{Error, is_block_size_ok};
+use crate::{Error, block_size_error, is_block_size_ok};
 
 /// Write a protective MBR for a disk of `block_count` blocks into `block`, the disk's first block,
 /// and zero the rest of it. The record is [`::master_boot_record::protective::write`]'s.
@@ -19,7 +19,8 @@ use crate::{Error, is_block_size_ok};
 ///
 /// # Errors
 ///
-/// [`Error::BlockSize`] when `block` is not a block this crate accepts.
+/// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
+/// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not a block this crate accepts.
 ///
 /// Name: ratified 2026-11-20.
 pub fn write(block: &mut [u8], block_count: u64) -> Result<(), Error> {
@@ -36,17 +37,18 @@ pub fn write(block: &mut [u8], block_count: u64) -> Result<(), Error> {
 ///
 /// # Errors
 ///
-/// [`Error::BlockSize`] when `block` is not a block this crate accepts, and
+/// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
+/// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not a block this crate accepts, and
 /// [`Error::MasterBootRecord`] with the first problem the record has.
 ///
 /// Name: ratified 2026-11-20.
 pub fn validate(block: &[u8], block_count: u64) -> Result<(), Error> {
     if !is_block_size_ok(block.len()) {
-        return Err(Error::BlockSize(block.len()));
+        return Err(block_size_error(block.len()));
     }
     let sector = block
         .first_chunk::<SECTOR_BYTES>()
-        .ok_or(Error::BlockSize(block.len()))?;
+        .ok_or_else(|| block_size_error(block.len()))?;
     ::master_boot_record::protective::validate(sector, block_count).map_err(Error::MasterBootRecord)
 }
 
@@ -58,9 +60,9 @@ const SECTOR_BYTES: usize = 512;
 fn first_sector(block: &mut [u8]) -> Result<&mut [u8; SECTOR_BYTES], Error> {
     let len = block.len();
     if !is_block_size_ok(len) {
-        return Err(Error::BlockSize(len));
+        return Err(block_size_error(len));
     }
     block
         .first_chunk_mut::<SECTOR_BYTES>()
-        .ok_or(Error::BlockSize(len))
+        .ok_or_else(|| block_size_error(len))
 }
