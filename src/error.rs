@@ -11,6 +11,8 @@
 pub enum Error {
     /// A buffer offered as one logical block is under 512 bytes. See
     /// [`is_block_size_ok`](crate::is_block_size_ok).
+    ///
+    /// Name: ratified 2026-12-27.
     BlockSizeTooSmall {
         /// The length of the block the caller supplied, in bytes.
         ///
@@ -19,6 +21,8 @@ pub enum Error {
     },
     /// A buffer offered as one logical block is over 4096 bytes. See
     /// [`is_block_size_ok`](crate::is_block_size_ok).
+    ///
+    /// Name: ratified 2026-12-27.
     BlockSizeTooLarge {
         /// The length of the block the caller supplied, in bytes.
         ///
@@ -27,6 +31,8 @@ pub enum Error {
     },
     /// A buffer offered as one logical block is between 512 and 4096 bytes and is not a power of
     /// two. See [`is_block_size_ok`](crate::is_block_size_ok).
+    ///
+    /// Name: ratified 2026-12-27.
     BlockSizeNotPowerOfTwo {
         /// The length of the block the caller supplied, in bytes.
         ///
@@ -44,6 +50,8 @@ pub enum Error {
         found: u32,
     },
     /// `HeaderSize` is under 92 bytes.
+    ///
+    /// Name: ratified 2026-12-27.
     HeaderSizeTooSmall {
         /// The header size the header declares, in bytes.
         ///
@@ -51,6 +59,8 @@ pub enum Error {
         size_bytes: u32,
     },
     /// `HeaderSize` is past the end of the block.
+    ///
+    /// Name: ratified 2026-12-27.
     HeaderSizePastBlock {
         /// The header size the header declares, in bytes.
         ///
@@ -69,6 +79,8 @@ pub enum Error {
         computed: u32,
     },
     /// `SizeOfPartitionEntry` is under 128 bytes.
+    ///
+    /// Name: ratified 2026-12-27.
     EntrySizeTooSmall {
         /// The entry size the header declares, in bytes.
         ///
@@ -76,6 +88,8 @@ pub enum Error {
         size_bytes: u32,
     },
     /// `SizeOfPartitionEntry` is not a multiple of 8.
+    ///
+    /// Name: ratified 2026-12-27.
     EntrySizeNotMultipleOfEight {
         /// The entry size the header declares, in bytes.
         ///
@@ -83,8 +97,12 @@ pub enum Error {
         size_bytes: u32,
     },
     /// `NumberOfPartitionEntries` is zero.
+    ///
+    /// Name: ratified 2026-12-27.
     ZeroEntryCount,
     /// `NumberOfPartitionEntries` is so large that the array cannot be addressed.
+    ///
+    /// Name: ratified 2026-12-27.
     EntryCountOverflow {
         /// The entry count the header declares.
         ///
@@ -93,6 +111,8 @@ pub enum Error {
     },
     /// The caller supplied fewer entry-array bytes than the header says the array has. Not a
     /// corrupt disk: a caller that read too few blocks.
+    ///
+    /// Name: ratified 2026-12-27.
     EntryArrayTruncated {
         /// The bytes the header says the array has.
         ///
@@ -105,6 +125,8 @@ pub enum Error {
     },
     /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer
     /// under one 128-byte entry.
+    ///
+    /// Name: ratified 2026-12-27.
     EntryArrayTooShort {
         /// The length of the buffer the caller supplied, in bytes.
         ///
@@ -114,6 +136,8 @@ pub enum Error {
     /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer
     /// that is not a whole number of 128-byte entries. The buffer's size *is*
     /// `NumberOfPartitionEntries`, so it cannot be a fractional entry.
+    ///
+    /// Name: ratified 2026-12-27.
     EntryArrayNotWholeEntry {
         /// The length of the buffer the caller supplied, in bytes.
         ///
@@ -122,6 +146,8 @@ pub enum Error {
     },
     /// [`PartitionTable::create`](crate::PartitionTable::create) was handed an entry-array buffer
     /// holding more than `u32::MAX` entries.
+    ///
+    /// Name: ratified 2026-12-27.
     EntryArrayTooManyEntries {
         /// The length of the buffer the caller supplied, in bytes.
         ///
@@ -159,6 +185,8 @@ pub enum Error {
         last: u64,
     },
     /// A table method was handed a block whose length differs from the table's logical block size.
+    ///
+    /// Name: ratified 2026-12-27.
     BlockSizeMismatch {
         /// The logical block size the table counts in.
         ///
@@ -170,20 +198,34 @@ pub enum Error {
         block_length_bytes: usize,
     },
     /// The disk has no blocks at all.
+    ///
+    /// Name: ratified 2026-12-27.
     ZeroBlockCount,
     /// (`AddressOverflow`, the UEFI specification section 5.3): the table's address arithmetic
     /// overflows.
+    ///
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "address arithmetic overflow")]
     AddressOverflow,
     /// The primary entry array sits at or below the header at LBA 1.
+    ///
+    /// Name: ratified 2026-12-27.
     EntryArrayAtOrBelowHeader,
     /// The primary table runs into the usable range.
+    ///
+    /// Name: ratified 2026-12-27.
     PrimaryTableOverlapsUsable,
     /// The usable range reaches the backup array.
+    ///
+    /// Name: ratified 2026-12-27.
     UsableRangeReachesBackup,
     /// The disk is shorter than its backup table.
+    ///
+    /// Name: ratified 2026-12-27.
     DiskShorterThanBackup,
     /// The backup entry array runs into the backup header.
+    ///
+    /// Name: ratified 2026-12-27.
     BackupArrayOverlapsHeader,
     /// A used entry with `last_logical_block_address < first_logical_block_address`, which is not a partition.
     PartitionRange {
