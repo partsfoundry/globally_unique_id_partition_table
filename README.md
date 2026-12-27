@@ -265,6 +265,9 @@ the label identifies the partition.
   depends on the others.
 - `uuid` is re-exported as `globally_unique_id_partition_table::uuid`, so a caller names the
   type this crate returns without a second manifest line at a matching major.
+- Block addresses are bare `u64` values and block sizes are bare `usize` values for 0.1.0, as
+  `gpt` and `gptman` use; `gpt_disk_types` and `hadris-part` wrap them in newtypes that catch a
+  swapped pair at compile time. The bare values are revisited at 1.0.
 
 ## Minimum Rust version
 
