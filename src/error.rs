@@ -263,7 +263,8 @@ pub enum Error {
     PartitionRange {
         /// The entry's zero-based index in the array.
         index: usize,
-        /// The entry's byte offset in the supplied array.
+        /// The entry's byte offset in the supplied array. Add the array's own position on the disk
+        /// first to get the offset from the start of the disk.
         ///
         /// Name: ratified 2026-12-27.
         offset: ByteOffset,
@@ -274,7 +275,8 @@ pub enum Error {
     PartitionOutsideUsable {
         /// The entry's zero-based index in the array.
         index: usize,
-        /// The entry's byte offset in the supplied array.
+        /// The entry's byte offset in the supplied array. Add the array's own position on the disk
+        /// first to get the offset from the start of the disk.
         ///
         /// Name: ratified 2026-12-27.
         offset: ByteOffset,
@@ -287,7 +289,8 @@ pub enum Error {
         first: usize,
         /// The higher entry index.
         second: usize,
-        /// The higher entry's byte offset in the supplied array.
+        /// The higher entry's byte offset in the supplied array. Add the array's own position on
+        /// the disk first to get the offset from the start of the disk.
         ///
         /// Name: ratified 2026-12-27.
         offset: ByteOffset,

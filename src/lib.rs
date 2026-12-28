@@ -126,7 +126,7 @@ impl BlockSize {
     }
 }
 
-/// A byte offset on a disk.
+/// A byte offset, from the start of the disk unless the item that carries it says otherwise.
 ///
 /// Kept apart from [`ByteLength`] and [`LogicalBlockAddress`] so that adjacent byte coordinates
 /// cannot be swapped silently.
@@ -145,7 +145,7 @@ impl BlockSize {
 pub struct ByteOffset(u64);
 
 impl ByteOffset {
-    /// A byte offset from the start of the disk.
+    /// A byte offset of `offset_bytes` bytes.
     ///
     /// Name: ratified 2026-12-28.
     pub const fn new(offset_bytes: u64) -> Self {
