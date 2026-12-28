@@ -17,7 +17,7 @@ pub struct PartitionTable<'a> {
     /// Exactly `entry_count * entry_size_bytes` bytes, the span the array CRC covers. Trimmed on the way
     /// in so nothing downstream has to remember to.
     entries: &'a [u8],
-    block_size_bytes: usize,
+    logical_block_size_bytes: BlockSize,
 }
 
 /// The header, the block size and how many entries are in use: the 16 KiB array stays out of a
@@ -26,7 +26,10 @@ impl core::fmt::Debug for PartitionTable<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PartitionTable")
             .field("header", &self.header)
-            .field("block_size_bytes", &self.block_size_bytes)
+            .field(
+                "logical_block_size_bytes",
+                &self.logical_block_size_bytes.size_bytes(),
+            )
             .field("used_entries", &self.partitions().count())
             .finish_non_exhaustive()
     }
@@ -35,45 +38,46 @@ impl core::fmt::Debug for PartitionTable<'_> {
 impl<'a> PartitionTable<'a> {
     /// Parse a primary GPT.
     ///
-    /// `header_block` is the block read from LBA 1, and its length is the logical block size.
-    /// `entry_array` is read from the header's `PartitionEntryLBA` and may run past the array. That
-    /// field is not always block 2: [`Header::decode`] the block from LBA 1 first, read
-    /// [`Header::entry_array_logical_block_address`] and as many blocks as the array needs, then call `parse`.
-    /// Bytes read from the wrong block fail as [`Error::EntryArrayCrc`] or
-    /// [`Error::TableOverlapsUsable`].
+    /// `header_block` is the block at LBA 1, its length the logical block size. `entry_array` is
+    /// the header's `PartitionEntryLBA` bytes and may run past the array; that block is not always
+    /// LBA 2, so [`Header::decode`] it first and read [`Header::entry_array_logical_block_address`]
+    /// blocks as needed, then call `parse`. Check the disk, backup and MBR with the check methods.
     ///
-    /// `parse` takes the disk's size from the header (`alternate_logical_block_address + 1`) and never sees the
-    /// device. After it succeeds a caller runs three more checks: [`Self::check_disk_size`]
-    /// against the device, [`Self::check_backup`] against the last block, and
-    /// [`Self::check_protective_master_boot_record`] against LBA 0.
+    /// # Errors
     ///
-    /// Refuses a bad header ([`Header::decode`]), a bad array CRC, a table that intrudes on the
-    /// usable range, a used partition outside it, and two partitions that overlap. The backup is
-    /// a second read, left to [`PartitionTable::check_backup`].
+    /// [`Error::BlockSizeTooSmall`],
+    /// [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`],
+    /// [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`],
+    /// [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`],
+    /// [`Error::HeaderCrc`], [`Error::NotPrimary`], [`Error::EntrySizeTooSmall`],
+    /// [`Error::EntrySizeNotMultipleOfEight`], [`Error::ZeroEntryCount`],
+    /// [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`], [`Error::EntryArrayCrc`],
+    /// [`Error::UsableRange`], [`Error::AddressOverflow`], [`Error::EntryArrayAtOrBelowHeader`],
+    /// [`Error::PrimaryTableOverlapsUsable`], [`Error::DiskShorterThanBackup`],
+    /// [`Error::UsableRangeReachesBackup`], [`Error::PartitionRange`],
+    /// [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
     ///
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::PartitionTable;
-    /// # use globally_unique_id_partition_table::guid::types;
+    /// # use globally_unique_id_partition_table::{PartitionTable, guid::types};
     /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
-    /// # let (header_block, entry_array) = (&disk[512..1024], &disk[1024..1024 + 16384]);
-    /// let table = PartitionTable::parse(header_block, entry_array)?;
+    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
     /// for (index, part) in table.partitions() {
     ///     let mut label = [0u8; 4 * globally_unique_id_partition_table::entry::NAME_UNITS];
     ///     let n = part.name_utf8(&mut label)?;
     ///     println!(
     ///         "{}: {} blocks of {}, {:?}",
     ///         index + 1,
-    ///         part.blocks().unwrap(),
-    ///         types::name(part.type_guid).unwrap_or("unknown"),
-    ///         core::str::from_utf8(&label[..n]).unwrap(),
+    ///         part.blocks()?,
+    ///         types::name(part.type_guid()).unwrap_or("unknown"),
+    ///         core::str::from_utf8(&label[..n])?,
     ///     );
     /// }
-    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
     pub fn parse(header_block: &[u8], entry_array: &'a [u8]) -> Result<PartitionTable<'a>, Error> {
-        let block_size_bytes = header_block.len();
+        let logical_block_size_bytes = BlockSize::new(header_block.len());
         let header = Header::decode(header_block)?;
 
         if header.my_logical_block_address != PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
@@ -82,21 +86,47 @@ impl<'a> PartitionTable<'a> {
             });
         }
 
-        Self::checked(header, entry_array, block_size_bytes)
+        Self::checked(header, entry_array, logical_block_size_bytes)
     }
 
-    /// Parse the backup GPT of a disk whose primary is damaged, as UEFI 2.10 section 5.3.2
-    /// requires a reader to be able to.
+    /// Parse the backup GPT of a disk whose primary is damaged (UEFI 2.10 section 5.3.2).
     ///
-    /// `backup_block` is the last block of the disk, `backup_entries` is read from the backup
-    /// header's `PartitionEntryLBA`, and `block_count` is the device's size. The header must say
-    /// it lives at the last block and points back at LBA 1, and its array must lie after the last
-    /// usable block and end before it. The table returned is normalized to the primary's
-    /// orientation (`MyLBA` 1, `AlternateLBA` the last block, the array at block 2), so
-    /// [`Self::write_primary_header`] and [`Self::entry_array`] restore the primary, and
-    /// [`Self::check_backup`] against the real primary says whether a restore is needed. The
-    /// normalization assumes the primary array sits at block 2, which every tool writes and the
-    /// specification does not require.
+    /// `backup_block` is the disk's last block, `backup_entries` the backup header's
+    /// `PartitionEntryLBA` bytes, and `block_count` the device size. The header must claim the last
+    /// block, point back at LBA 1, and place its array after the last usable block and before the
+    /// header. The table is normalized to the primary's orientation (`MyLBA` 1, `AlternateLBA` the
+    /// last block, array at block 2), so [`Self::write_primary_header`] and [`Self::entry_array`]
+    /// restore it; [`Self::check_backup`] says if a restore is needed. This assumes the primary
+    /// array sits at block 2, which every tool writes and the specification does not require.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeTooSmall`],
+    /// [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`],
+    /// [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`],
+    /// [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`],
+    /// [`Error::HeaderCrc`], [`Error::NotBackup`], [`Error::Backup`], [`Error::ZeroBlockCount`],
+    /// [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`],
+    /// [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`],
+    /// [`Error::EntryArrayCrc`], [`Error::UsableRangeReachesBackup`],
+    /// [`Error::BackupArrayOverlapsHeader`], [`Error::AddressOverflow`],
+    /// [`Error::UsableRange`], [`Error::PrimaryTableOverlapsUsable`], [`Error::PartitionRange`],
+    /// [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::{BlockSize, ENTRY_ARRAY_BYTES,
+    /// #     PartitionTable, uuid::Uuid};
+    /// let mut array = [0u8; ENTRY_ARRAY_BYTES];
+    /// let table =
+    ///     PartitionTable::create(Uuid::nil(), BlockSize::new(512), 131_072, &[], &mut array)?;
+    /// let mut backup = [0u8; 512];
+    /// table.write_backup_header(&mut backup)?;
+    /// let restored = PartitionTable::parse_backup(&backup, table.entry_array(), 131_072)?;
+    /// assert_eq!(restored.block_count(), 131_072);
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     ///
     /// Name: ratified 2026-11-20.
     pub fn parse_backup(
@@ -104,34 +134,36 @@ impl<'a> PartitionTable<'a> {
         backup_entries: &'a [u8],
         block_count: u64,
     ) -> Result<PartitionTable<'a>, Error> {
-        let block_size_bytes = backup_block.len();
+        let logical_block_size_bytes = BlockSize::new(backup_block.len());
         let backup = Header::decode(backup_block)?;
-        let last = block_count
-            .checked_sub(1)
-            .ok_or(Error::TableOverlapsUsable)?;
-        if backup.my_logical_block_address != last {
+        let last = block_count.checked_sub(1).ok_or(Error::ZeroBlockCount)?;
+        if backup.my_logical_block_address != LogicalBlockAddress::new(last) {
             return Err(Error::NotBackup {
                 claimed_block: backup.my_logical_block_address,
             });
         }
         if backup.alternate_logical_block_address != PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
-            return Err(Error::Backup(BackupMismatch::AlternateLogicalBlockAddress));
+            return Err(Error::Backup(
+                BackupMismatchError::AlternateLogicalBlockAddress,
+            ));
         }
         check_entry_array(&backup, backup_entries)?;
-        let array_blocks = array_blocks(&backup, block_size_bytes)?;
+        let array_blocks = array_blocks(&backup, logical_block_size_bytes)?;
         let array_end = backup
             .entry_array_logical_block_address
+            .get()
             .checked_add(array_blocks)
-            .ok_or(Error::TableOverlapsUsable)?;
-        if backup.entry_array_logical_block_address <= backup.last_usable_logical_block_address
-            || array_end > backup.my_logical_block_address
-        {
-            return Err(Error::TableOverlapsUsable);
+            .ok_or(Error::AddressOverflow)?;
+        if backup.entry_array_logical_block_address <= backup.last_usable_logical_block_address {
+            return Err(Error::UsableRangeReachesBackup);
+        }
+        if array_end > backup.my_logical_block_address.get() {
+            return Err(Error::BackupArrayOverlapsHeader);
         }
         Self::checked(
             primary_from_backup(backup, last),
             backup_entries,
-            block_size_bytes,
+            logical_block_size_bytes,
         )
     }
 
@@ -139,17 +171,18 @@ impl<'a> PartitionTable<'a> {
     pub(crate) fn checked(
         header: Header,
         entry_array: &'a [u8],
-        block_size_bytes: usize,
+        logical_block_size_bytes: BlockSize,
     ) -> Result<PartitionTable<'a>, Error> {
         let entries = check_entry_array(&header, entry_array)?;
-        let array_blocks = array_blocks(&header, block_size_bytes)?;
+        let array_blocks = array_blocks(&header, logical_block_size_bytes)?;
 
         // The disk's size, as the primary header understands it: the backup header is on the last
         // block, so there is one more block than its address.
         let block_count = header
             .alternate_logical_block_address
+            .get()
             .checked_add(1)
-            .ok_or(Error::TableOverlapsUsable)?;
+            .ok_or(Error::AddressOverflow)?;
 
         if header.first_usable_logical_block_address > header.last_usable_logical_block_address {
             return Err(Error::UsableRange {
@@ -163,19 +196,23 @@ impl<'a> PartitionTable<'a> {
         // can put any u64 in any of these fields.
         let primary_end = header
             .entry_array_logical_block_address
+            .get()
             .checked_add(array_blocks)
-            .ok_or(Error::TableOverlapsUsable)?;
-        let backup_reserved = array_blocks
-            .checked_add(1)
-            .ok_or(Error::TableOverlapsUsable)?;
+            .ok_or(Error::AddressOverflow)?;
+        let backup_reserved = array_blocks.checked_add(1).ok_or(Error::AddressOverflow)?;
+        if header.entry_array_logical_block_address <= PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
+            return Err(Error::EntryArrayAtOrBelowHeader);
+        }
+        if primary_end > header.first_usable_logical_block_address.get() {
+            return Err(Error::PrimaryTableOverlapsUsable);
+        }
+        if block_count < backup_reserved {
+            return Err(Error::DiskShorterThanBackup);
+        }
         // `>=`, not `>`: `block_count - backup_reserved` IS the backup array's first block (what
         // `backup_entry_array_logical_block_address` computes), so equality puts a usable block inside the backup array.
-        if header.entry_array_logical_block_address <= PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS
-            || primary_end > header.first_usable_logical_block_address
-            || block_count < backup_reserved
-            || header.last_usable_logical_block_address >= block_count - backup_reserved
-        {
-            return Err(Error::TableOverlapsUsable);
+        if header.last_usable_logical_block_address.get() >= block_count - backup_reserved {
+            return Err(Error::UsableRangeReachesBackup);
         }
 
         check_partitions(entries, header.entry_size_bytes as usize, &header)?;
@@ -183,33 +220,40 @@ impl<'a> PartitionTable<'a> {
         Ok(PartitionTable {
             header,
             entries,
-            block_size_bytes,
+            logical_block_size_bytes,
         })
     }
 
     /// Build a new table.
     ///
-    /// `entry_array` must be a whole number of entries, and its size sets
-    /// `NumberOfPartitionEntries`: pass `[0u8; `[`ENTRY_ARRAY_BYTES`]`]` for the usual 128. It is
-    /// overwritten completely, so no entry of a previous table comes back. The partitions are
-    /// checked as [`PartitionTable::parse`] checks a disk's, and placing
-    /// them (the 1 MiB alignment convention included) is the caller's policy.
+    /// `entry_array` must be a whole number of entries; its size sets `NumberOfPartitionEntries`:
+    /// pass `[0u8; `[`ENTRY_ARRAY_BYTES`]`]` for the usual 128. It is overwritten completely. The
+    /// partitions are checked as [`PartitionTable::parse`] checks a disk's, and placing them (the 1
+    /// MiB alignment convention included) is the caller's policy.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`],
+    /// [`Error::BlockSizeNotPowerOfTwo`], [`Error::EntryArrayTooShort`],
+    /// [`Error::EntryArrayNotWholeEntry`], [`Error::EntryArrayTooManyEntries`],
+    /// [`Error::TooManyPartitions`], [`Error::DiskTooSmall`], [`Error::PartitionRange`],
+    /// [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
     ///
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::Entry;
-    /// # use globally_unique_id_partition_table::PartitionTable;
-    /// # use globally_unique_id_partition_table::guid::types;
+    /// # use globally_unique_id_partition_table::{BlockSize, Entry, LogicalBlockAddress,
+    /// #     PartitionTable, guid::types};
     /// # use uuid::Uuid;
     /// # let disk_guid = Uuid::nil();
     /// # let part_guid = Uuid::nil();
     /// let mut array = [0u8; globally_unique_id_partition_table::ENTRY_ARRAY_BYTES];
     /// let table = PartitionTable::create(
     ///     disk_guid,
-    ///     512,
+    ///     BlockSize::new(512),
     ///     131_072, // a 64 MiB disk
-    ///     &[Entry::new(types::LINUX_FILESYSTEM, part_guid, 2048, 131_038).with_name("data")?],
+    ///     &[Entry::new(types::LINUX_FILESYSTEM, part_guid, LogicalBlockAddress::new(2048),
+    ///         LogicalBlockAddress::new(131_038)).with_name("data")?],
     ///     &mut array,
     /// )?;
     ///
@@ -217,50 +261,56 @@ impl<'a> PartitionTable<'a> {
     /// table.write_protective_master_boot_record(&mut block)?; // to LBA 0
     /// table.write_primary_header(&mut block)?; // to LBA 1
     /// table.write_backup_header(&mut block)?;  // to table.backup_header_logical_block_address()
-    /// let bytes = table.entry_array();          // to LBA 2 and to table.backup_entry_array_logical_block_address()
-    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// let bytes = table.entry_array(); // LBA 2 and backup_entry_array_logical_block_address()
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
     pub fn create(
         disk_guid: Uuid,
-        block_size_bytes: usize,
+        logical_block_size_bytes: BlockSize,
         block_count: u64,
         partitions: &[Entry],
         entry_array: &'a mut [u8],
     ) -> Result<PartitionTable<'a>, Error> {
-        if !is_block_size_ok(block_size_bytes) {
-            return Err(Error::BlockSize(block_size_bytes));
+        if !is_block_size_ok(logical_block_size_bytes) {
+            return Err(block_size_error(logical_block_size_bytes));
         }
-        if entry_array.len() < entry::ENTRY_BYTES
-            || !entry_array.len().is_multiple_of(entry::ENTRY_BYTES)
-        {
-            return Err(Error::EntryArrayShape {
-                have: entry_array.len(),
+        let supplied_length_bytes = entry_array.len();
+        if supplied_length_bytes < entry::ENTRY_BYTES {
+            return Err(Error::EntryArrayTooShort {
+                supplied_length_bytes,
             });
         }
-        let entry_count = u32::try_from(entry_array.len() / entry::ENTRY_BYTES).map_err(|_| {
-            Error::EntryArrayShape {
-                have: entry_array.len(),
-            }
-        })?;
+        if !supplied_length_bytes.is_multiple_of(entry::ENTRY_BYTES) {
+            return Err(Error::EntryArrayNotWholeEntry {
+                supplied_length_bytes,
+            });
+        }
+        let entry_count =
+            u32::try_from(supplied_length_bytes / entry::ENTRY_BYTES).map_err(|_| {
+                Error::EntryArrayTooManyEntries {
+                    supplied_length_bytes,
+                }
+            })?;
         if partitions.len() > entry_count as usize {
             return Err(Error::TooManyPartitions {
-                given: partitions.len(),
-                room: entry_count,
+                supplied_partitions: partitions.len(),
+                maximum_entries: entry_count,
             });
         }
 
+        let block_size_bytes = logical_block_size_bytes.size_bytes() as u64;
         let array_bytes = entry_array.len() as u64;
-        let array_blocks = array_bytes.div_ceil(block_size_bytes as u64);
+        let array_blocks = array_bytes.div_ceil(block_size_bytes);
         // LBA 0 is the protective MBR, LBA 1 the header, then the array; the backup is the array
         // again and then the header, at the very end. Everything between is usable.
-        let first_usable = PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS + 1 + array_blocks;
+        let first_usable = PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.get() + 1 + array_blocks;
         // The smallest disk this table fits on: the primary table, one usable block, the backup
         // array and the backup header.
         let need = first_usable + array_blocks + 2;
         if block_count < need {
             return Err(Error::DiskTooSmall {
                 blocks: block_count,
-                need,
+                needed_blocks: need,
             });
         }
         let last_usable = block_count - array_blocks - 2;
@@ -273,11 +323,13 @@ impl<'a> PartitionTable<'a> {
 
         let header = Header {
             my_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS,
-            alternate_logical_block_address: block_count - 1,
-            first_usable_logical_block_address: first_usable,
-            last_usable_logical_block_address: last_usable,
+            alternate_logical_block_address: LogicalBlockAddress::new(block_count - 1),
+            first_usable_logical_block_address: LogicalBlockAddress::new(first_usable),
+            last_usable_logical_block_address: LogicalBlockAddress::new(last_usable),
             disk_guid,
-            entry_array_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS + 1,
+            entry_array_logical_block_address: LogicalBlockAddress::new(
+                PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.get() + 1,
+            ),
             entry_count,
             entry_size_bytes: entry::ENTRY_BYTES_U32,
             entry_array_crc: crc32(entry_array),
@@ -288,7 +340,7 @@ impl<'a> PartitionTable<'a> {
         Ok(PartitionTable {
             header,
             entries: entry_array,
-            block_size_bytes,
+            logical_block_size_bytes,
         })
     }
 
@@ -305,41 +357,69 @@ impl<'a> PartitionTable<'a> {
     /// The CRC is what the format itself binds a header to its array with, so arrays that CRC
     /// alike and differ would be a CRC-32 collision; and the caller need not hold both 16 KiB
     /// arrays at once.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `backup_block` is not the table's logical block size,
+    /// [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`],
+    /// [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`],
+    /// [`Error::BlockTailNotZero`] and [`Error::HeaderCrc`] from [`Header::decode`],
+    /// [`Error::Backup`] with the first field that differs, and
+    /// [`Error::EntryArrayTruncated`] and [`Error::EntryArrayCrc`] from the entry-array check.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::{BlockSize, ENTRY_ARRAY_BYTES, PartitionTable};
+    /// # use globally_unique_id_partition_table::uuid::Uuid;
+    /// let mut array = [0u8; ENTRY_ARRAY_BYTES];
+    /// let table = PartitionTable::create(Uuid::nil(), BlockSize::new(512), 131_072, &[], &mut array)?;
+    /// let mut backup = [0u8; 512];
+    /// table.write_backup_header(&mut backup)?;
+    /// table.check_backup(&backup, table.entry_array())?;
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn check_backup(&self, backup_block: &[u8], backup_entries: &[u8]) -> Result<(), Error> {
+        if backup_block.len() != self.logical_block_size_bytes.size_bytes() {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.logical_block_size_bytes,
+                block_length_bytes: BlockSize::new(backup_block.len()),
+            });
+        }
         let backup = Header::decode(backup_block)?;
 
-        let mismatch = |m: BackupMismatch| Err(Error::Backup(m));
+        let mismatch = |m: BackupMismatchError| Err(Error::Backup(m));
         if backup.my_logical_block_address != self.header.alternate_logical_block_address {
-            return mismatch(BackupMismatch::MyLogicalBlockAddress);
+            return mismatch(BackupMismatchError::MyLogicalBlockAddress);
         }
         if backup.alternate_logical_block_address != self.header.my_logical_block_address {
-            return mismatch(BackupMismatch::AlternateLogicalBlockAddress);
+            return mismatch(BackupMismatchError::AlternateLogicalBlockAddress);
         }
         if backup.disk_guid != self.header.disk_guid {
-            return mismatch(BackupMismatch::DiskGuid);
+            return mismatch(BackupMismatchError::DiskGuid);
         }
         if backup.first_usable_logical_block_address
             != self.header.first_usable_logical_block_address
         {
-            return mismatch(BackupMismatch::FirstUsableLogicalBlockAddress);
+            return mismatch(BackupMismatchError::FirstUsableLogicalBlockAddress);
         }
         if backup.last_usable_logical_block_address != self.header.last_usable_logical_block_address
         {
-            return mismatch(BackupMismatch::LastUsableLogicalBlockAddress);
+            return mismatch(BackupMismatchError::LastUsableLogicalBlockAddress);
         }
         if backup.entry_count != self.header.entry_count {
-            return mismatch(BackupMismatch::EntryCount);
+            return mismatch(BackupMismatchError::EntryCount);
         }
         if backup.entry_size_bytes != self.header.entry_size_bytes {
-            return mismatch(BackupMismatch::EntryBytes);
+            return mismatch(BackupMismatchError::EntrySize);
         }
         if backup.entry_array_crc != self.header.entry_array_crc {
-            return mismatch(BackupMismatch::EntryArrayCrc);
+            return mismatch(BackupMismatchError::EntryArrayCrc);
         }
         if backup.entry_array_logical_block_address
             != self.backup_entry_array_logical_block_address()
         {
-            return mismatch(BackupMismatch::EntryArrayLogicalBlockAddress);
+            return mismatch(BackupMismatchError::EntryArrayLogicalBlockAddress);
         }
 
         // Validates the bytes the caller actually read, which is the point: the field comparison
@@ -355,14 +435,28 @@ impl<'a> PartitionTable<'a> {
     /// perform, and not a table to accept. [`PartitionTable::parse`] cannot
     /// make this check because it never sees the device.
     ///
+    /// # Errors
+    ///
+    /// [`DiskSizeError`] when `device_blocks` is not the header's block count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::PartitionTable;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+    /// table.check_disk_size(131_072)?;
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    ///
     /// Name: ratified 2026-11-20.
-    pub fn check_disk_size(&self, device_blocks: u64) -> Result<(), Error> {
+    pub fn check_disk_size(&self, device_blocks: u64) -> Result<(), DiskSizeError> {
         if self.block_count() == device_blocks {
             Ok(())
         } else {
-            Err(Error::DiskSize {
-                header: self.block_count(),
-                device: device_blocks,
+            Err(DiskSizeError {
+                header_blocks: self.block_count(),
+                device_blocks,
             })
         }
     }
@@ -379,55 +473,57 @@ impl<'a> PartitionTable<'a> {
 
     /// The logical block size, taken from the length of the header block.
     ///
-    /// Name: ratified 2026-11-20.
-    pub fn block_size_bytes(&self) -> usize {
-        self.block_size_bytes
+    /// Name: ratified 2026-12-27.
+    pub fn logical_block_size_bytes(&self) -> BlockSize {
+        self.logical_block_size_bytes
     }
 
     /// How many blocks the disk has, according to the header (`alternate_logical_block_address + 1`).
     pub fn block_count(&self) -> u64 {
-        self.header.alternate_logical_block_address + 1
+        self.header.alternate_logical_block_address.get() + 1
     }
 
     /// First block a partition may occupy.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn first_usable_logical_block_address(&self) -> u64 {
+    pub fn first_usable_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.first_usable_logical_block_address
     }
 
     /// Last block a partition may occupy, inclusive.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn last_usable_logical_block_address(&self) -> u64 {
+    pub fn last_usable_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.last_usable_logical_block_address
     }
 
     /// Where the backup header goes: the last block of the disk.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn backup_header_logical_block_address(&self) -> u64 {
+    pub fn backup_header_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.alternate_logical_block_address
     }
 
     /// Where the primary entry array goes.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn primary_entry_array_logical_block_address(&self) -> u64 {
+    pub fn primary_entry_array_logical_block_address(&self) -> LogicalBlockAddress {
         self.header.entry_array_logical_block_address
     }
 
     /// Where the backup entry array goes: immediately below the backup header.
     ///
     /// Name: ratified 2026-11-20.
-    pub fn backup_entry_array_logical_block_address(&self) -> u64 {
-        self.header.alternate_logical_block_address - self.entry_array_blocks()
+    pub fn backup_entry_array_logical_block_address(&self) -> LogicalBlockAddress {
+        LogicalBlockAddress::new(
+            self.header.alternate_logical_block_address.get() - self.entry_array_blocks(),
+        )
     }
 
     /// How many blocks the entry array occupies. 32 for the usual 16 KiB array on a 512-byte disk,
     /// 4 on a 4K-native one.
     pub fn entry_array_blocks(&self) -> u64 {
-        (self.entries.len() as u64).div_ceil(self.block_size_bytes as u64)
+        (self.entries.len() as u64).div_ceil(self.logical_block_size_bytes.size_bytes() as u64)
     }
 
     /// How many entries the array holds, used or not.
@@ -472,22 +568,85 @@ impl<'a> PartitionTable<'a> {
     /// caller that has only read LBA 1 and the array should not be forced to read another. See
     /// [`crate::master_boot_record`] for what "protective" means and why a hybrid MBR is refused.
     ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size, and
+    /// [`Error::MasterBootRecord`] with the first problem the record has.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::PartitionTable;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+    /// table.check_protective_master_boot_record(&disk[..512])?;
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
+    ///
     /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn check_protective_master_boot_record(&self, block: &[u8]) -> Result<(), Error> {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.logical_block_size_bytes,
+                block_length_bytes: BlockSize::new(block.len()),
+            });
+        }
         master_boot_record::validate(block, self.block_count())
     }
 
     /// Write the protective MBR for this disk into `block` (destined for LBA 0).
     ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::PartitionTable;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+    /// let mut block = [0u8; 512];
+    /// table.write_protective_master_boot_record(&mut block)?;
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
+    ///
     /// Name: ratified 2026-11-20.
     #[doc(alias = "MBR")]
     pub fn write_protective_master_boot_record(&self, block: &mut [u8]) -> Result<(), Error> {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.logical_block_size_bytes,
+                block_length_bytes: BlockSize::new(block.len()),
+            });
+        }
         master_boot_record::write(block, self.block_count())
     }
 
     /// Write the primary header into `block` (destined for LBA 1).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::PartitionTable;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+    /// let mut block = [0u8; 512];
+    /// table.write_primary_header(&mut block)?;
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn write_primary_header(&self, block: &mut [u8]) -> Result<(), Error> {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.logical_block_size_bytes,
+                block_length_bytes: BlockSize::new(block.len()),
+            });
+        }
         self.header.encode_into(block)
     }
 
@@ -497,7 +656,28 @@ impl<'a> PartitionTable<'a> {
     /// The same header with the two LBA fields swapped and the array pointer moved. Everything else
     /// is identical, which is what [`PartitionTable::check_backup`] relies
     /// on.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeMismatch`] when `block` is not the table's logical block size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use globally_unique_id_partition_table::PartitionTable;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+    /// let mut block = [0u8; 512];
+    /// table.write_backup_header(&mut block)?;
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn write_backup_header(&self, block: &mut [u8]) -> Result<(), Error> {
+        if block.len() != self.logical_block_size_bytes.size_bytes() {
+            return Err(Error::BlockSizeMismatch {
+                table_logical_block_size_bytes: self.logical_block_size_bytes,
+                block_length_bytes: BlockSize::new(block.len()),
+            });
+        }
         self.backup_header().encode_into(block)
     }
 
@@ -521,8 +701,10 @@ impl<'a> PartitionTable<'a> {
 pub(crate) fn primary_from_backup(backup: Header, last: u64) -> Header {
     Header {
         my_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS,
-        alternate_logical_block_address: last,
-        entry_array_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS + 1,
+        alternate_logical_block_address: LogicalBlockAddress::new(last),
+        entry_array_logical_block_address: LogicalBlockAddress::new(
+            PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.get() + 1,
+        ),
         ..backup
     }
 }
@@ -536,20 +718,27 @@ pub(crate) fn check_entry_array<'a>(
     header: &Header,
     supplied: &'a [u8],
 ) -> Result<&'a [u8], Error> {
-    if header.entry_size_bytes < entry::ENTRY_BYTES_U32
-        || !header.entry_size_bytes.is_multiple_of(8)
-    {
-        return Err(Error::EntryBytes(header.entry_size_bytes));
+    if header.entry_size_bytes < entry::ENTRY_BYTES_U32 {
+        return Err(Error::EntrySizeTooSmall {
+            size_bytes: header.entry_size_bytes,
+        });
+    }
+    if !header.entry_size_bytes.is_multiple_of(8) {
+        return Err(Error::EntrySizeNotMultipleOfEight {
+            size_bytes: header.entry_size_bytes,
+        });
     }
     if header.entry_count == 0 {
-        return Err(Error::EntryCount(header.entry_count));
+        return Err(Error::ZeroEntryCount);
     }
     let need = header
         .entry_array_size_bytes()
-        .ok_or(Error::EntryCount(header.entry_count))?;
-    let entries = supplied.get(..need).ok_or(Error::EntryArrayLen {
-        need,
-        have: supplied.len(),
+        .ok_or(Error::EntryCountOverflow {
+            entry_count: header.entry_count,
+        })?;
+    let entries = supplied.get(..need).ok_or(Error::EntryArrayTruncated {
+        needed_bytes: need,
+        supplied_length_bytes: supplied.len(),
     })?;
 
     let computed = crc32(entries);
@@ -563,11 +752,16 @@ pub(crate) fn check_entry_array<'a>(
 }
 
 /// How many blocks the entry array occupies, from a header and a block size.
-pub(crate) fn array_blocks(header: &Header, block_size_bytes: usize) -> Result<u64, Error> {
+pub(crate) fn array_blocks(
+    header: &Header,
+    logical_block_size_bytes: BlockSize,
+) -> Result<u64, Error> {
     let bytes = header
         .entry_array_size_bytes()
-        .ok_or(Error::EntryCount(header.entry_count))? as u64;
-    Ok(bytes.div_ceil(block_size_bytes as u64))
+        .ok_or(Error::EntryCountOverflow {
+            entry_count: header.entry_count,
+        })? as u64;
+    Ok(bytes.div_ceil(logical_block_size_bytes.size_bytes() as u64))
 }
 
 /// Every rule about where partitions may sit, applied to an entry array.
@@ -594,19 +788,21 @@ pub(crate) fn check_partitions(
         if !e.is_used() {
             continue;
         }
+        let offset = ByteOffset::new((i * entry_size_bytes) as u64);
         if e.last_logical_block_address < e.first_logical_block_address {
-            return Err(Error::PartitionRange { index: i });
+            return Err(Error::PartitionRange { index: i, offset });
         }
         if e.first_logical_block_address < header.first_usable_logical_block_address
             || e.last_logical_block_address > header.last_usable_logical_block_address
         {
-            return Err(Error::PartitionOutsideUsable { index: i });
+            return Err(Error::PartitionOutsideUsable { index: i, offset });
         }
         for j in (i + 1)..count {
             if e.overlaps(&at(j)) {
                 return Err(Error::PartitionsOverlap {
                     first: i,
                     second: j,
+                    offset: ByteOffset::new((j * entry_size_bytes) as u64),
                 });
             }
         }

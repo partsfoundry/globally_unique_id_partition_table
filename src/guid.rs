@@ -18,6 +18,17 @@ const SWAP: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15]
 /// The UUID that sixteen bytes read from a GPT (an entry's type or unique GUID, or the header's
 /// disk GUID) stand for. Every bit pattern is one, so this cannot fail.
 ///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::guid::{from_disk, types};
+/// let on_disk = [
+///     0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9,
+///     0x3B,
+/// ];
+/// assert_eq!(from_disk(on_disk), types::EFI_SYSTEM);
+/// ```
+///
 /// Name: ratified 2026-10-07. Named for where the bytes come from,
 /// since the disk order is the only thing that distinguishes them from a `Uuid`'s own.
 pub const fn from_disk(bytes: [u8; 16]) -> Uuid {
@@ -31,6 +42,14 @@ pub const fn from_disk(bytes: [u8; 16]) -> Uuid {
 }
 
 /// The sixteen bytes a GPT stores for `id`. Inverse of [`from_disk`], proved.
+///
+/// # Examples
+///
+/// ```
+/// use globally_unique_id_partition_table::guid::{to_disk, types};
+/// let on_disk = to_disk(types::EFI_SYSTEM);
+/// assert_eq!(on_disk[0], 0x28);
+/// ```
 ///
 /// Name: ratified 2026-10-07. The inverse of `from_disk`, named to
 /// match it.
@@ -145,6 +164,15 @@ pub mod types {
     ///
     /// Deliberately returns `None` rather than a placeholder: a partition tool should print the raw
     /// GUID for an unknown type, because that is the string a person can look up.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// assert_eq!(types::name(types::LINUX_FILESYSTEM), Some("Linux filesystem"));
+    /// assert_eq!(types::name(Uuid::from_bytes([0xab; 16])), None);
+    /// ```
     pub fn name(guid: Uuid) -> Option<&'static str> {
         Some(match guid {
             UNUSED => "unused",

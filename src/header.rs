@@ -7,7 +7,7 @@
 
 use crate::crc::crc32_pieces;
 use crate::guid::{self, Uuid};
-use crate::{Error, is_block_size_ok};
+use crate::{BlockSize, Error, LogicalBlockAddress, block_size_error, is_block_size_ok};
 
 /// `EFI PART`, the eight bytes at offset 0 of every GPT header.
 pub const SIGNATURE: [u8; 8] = *b"EFI PART";
@@ -55,64 +55,127 @@ mod at {
 /// signature and revision are constants once [`Header::decode`] has accepted, the reserved word is
 /// zero, and the header CRC is recomputed on write rather than stored (a struct that carried a
 /// stale CRC would be a footgun with no upside).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Header {
+    pub(crate) my_logical_block_address: LogicalBlockAddress,
+    pub(crate) alternate_logical_block_address: LogicalBlockAddress,
+    pub(crate) first_usable_logical_block_address: LogicalBlockAddress,
+    pub(crate) last_usable_logical_block_address: LogicalBlockAddress,
+    pub(crate) disk_guid: Uuid,
+    pub(crate) entry_array_logical_block_address: LogicalBlockAddress,
+    pub(crate) entry_count: u32,
+    pub(crate) entry_size_bytes: u32,
+    pub(crate) entry_array_crc: u32,
+}
+
+impl Header {
     /// The LBA this header was read from, according to the header. 1 for a primary, the last block
     /// of the disk for a backup. Checked against where it actually came from by
     /// [`crate::PartitionTable`], which is what makes a header that was
     /// copied to the wrong place detectable.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "MyLBA")]
-    pub my_logical_block_address: u64,
+    pub const fn my_logical_block_address(&self) -> LogicalBlockAddress {
+        self.my_logical_block_address
+    }
+
     /// Where the *other* copy of this header lives.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "AlternateLBA")]
-    pub alternate_logical_block_address: u64,
+    pub const fn alternate_logical_block_address(&self) -> LogicalBlockAddress {
+        self.alternate_logical_block_address
+    }
+
     /// The first block a partition may occupy. Everything below it is table.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "FirstUsableLBA")]
-    pub first_usable_logical_block_address: u64,
+    pub const fn first_usable_logical_block_address(&self) -> LogicalBlockAddress {
+        self.first_usable_logical_block_address
+    }
+
     /// The last block a partition may occupy, inclusive. Everything above it is backup table.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "LastUsableLBA")]
-    pub last_usable_logical_block_address: u64,
+    pub const fn last_usable_logical_block_address(&self) -> LogicalBlockAddress {
+        self.last_usable_logical_block_address
+    }
+
     /// Names the disk, not any partition on it.
+    ///
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "DiskGUID")]
-    pub disk_guid: Uuid,
+    pub const fn disk_guid(&self) -> Uuid {
+        self.disk_guid
+    }
+
     /// Where this header's copy of the partition entry array starts.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "PartitionEntryLBA")]
-    pub entry_array_logical_block_address: u64,
+    pub const fn entry_array_logical_block_address(&self) -> LogicalBlockAddress {
+        self.entry_array_logical_block_address
+    }
+
     /// How many entries the array has room for, used or not. 128 in practice, always.
+    ///
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "NumberOfPartitionEntries")]
-    pub entry_count: u32,
+    pub const fn entry_count(&self) -> u32 {
+        self.entry_count
+    }
+
     /// Bytes per entry. 128 in practice; the spec allows any multiple of 8 that is at least 128, so
     /// that entries can grow.
     ///
-    /// Name: ratified 2026-11-20.
+    /// Name: ratified 2026-12-27.
     #[doc(alias = "SizeOfPartitionEntry")]
-    pub entry_size_bytes: u32,
-    /// CRC-32 over `entry_count * entry_size_bytes` bytes of the entry array.
-    #[doc(alias = "PartitionEntryArrayCRC32")]
-    pub entry_array_crc: u32,
-}
+    pub const fn entry_size_bytes(&self) -> u32 {
+        self.entry_size_bytes
+    }
 
-impl Header {
+    /// CRC-32 over `entry_count * entry_size_bytes` bytes of the entry array.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "PartitionEntryArrayCRC32")]
+    pub const fn entry_array_crc(&self) -> u32 {
+        self.entry_array_crc
+    }
+
     /// Decode one block into a header, checking everything that can be checked without knowing what
     /// disk it came from.
     ///
     /// `block` is one block, 512 to 4096 bytes and a power of two; its length is the block size.
     /// Refuses a bad block size, a wrong signature, a revision other than [`REVISION`], a declared
-    /// header size outside `92 ..= block_size_bytes` (the spec's bound), a non-zero reserved word at
+    /// header size outside `92 ..= the block size` (the spec's bound), a non-zero reserved word at
     /// offset 20 or non-zero byte after the header (UEFI 2.10 section 5.3.2 requires both zero; the
     /// strictest check here), and a header CRC that does not match over `header_size` bytes with
     /// the CRC field taken as zero. A size over 92 is accepted, as the spec asks of a reader that
     /// does not know a later revision.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
+    /// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not an accepted logical block size,
+    /// [`Error::Signature`] when the signature is not [`SIGNATURE`], [`Error::Revision`] when the
+    /// revision is not [`REVISION`], [`Error::HeaderSizeTooSmall`] or
+    /// [`Error::HeaderSizePastBlock`] when the declared header size is out of bounds,
+    /// [`Error::ReservedNotZero`] when the reserved word is not zero,
+    /// [`Error::BlockTailNotZero`] when a byte after the header is not zero, and
+    /// [`Error::HeaderCrc`] when the header's own CRC does not match.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Header, LogicalBlockAddress};
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let header = Header::decode(&disk[512..1024])?;
+    /// assert_eq!(header.my_logical_block_address(), LogicalBlockAddress::new(1));
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn decode(block: &[u8]) -> Result<Header, Error> {
         let header_size = Header::decode_checks(block)?;
 
@@ -137,19 +200,26 @@ impl Header {
     ///
     /// Name: ratified 2026-11-20.
     pub(crate) fn decode_checks(block: &[u8]) -> Result<usize, Error> {
-        if !is_block_size_ok(block.len()) {
-            return Err(Error::BlockSize(block.len()));
+        if !is_block_size_ok(BlockSize::new(block.len())) {
+            return Err(block_size_error(BlockSize::new(block.len())));
         }
         if block[at::SIGNATURE..at::SIGNATURE + 8] != SIGNATURE {
             return Err(Error::Signature);
         }
         let revision = le32(block, at::REVISION);
         if revision != REVISION {
-            return Err(Error::Revision(revision));
+            return Err(Error::Revision { found: revision });
         }
         let header_size = le32(block, at::HEADER_BYTES);
-        if header_size < HEADER_BYTES || header_size as usize > block.len() {
-            return Err(Error::HeaderSize(header_size));
+        if header_size < HEADER_BYTES {
+            return Err(Error::HeaderSizeTooSmall {
+                size_bytes: header_size,
+            });
+        }
+        if header_size as usize > block.len() {
+            return Err(Error::HeaderSizePastBlock {
+                size_bytes: header_size,
+            });
         }
         if le32(block, at::RESERVED) != 0 {
             return Err(Error::ReservedNotZero);
@@ -178,14 +248,29 @@ impl Header {
     /// `verification::a_headers_fields_survive_the_round_trip`.
     pub(crate) fn decode_fields(block: &[u8]) -> Header {
         Header {
-            my_logical_block_address: le64(block, at::MY_LOGICAL_BLOCK_ADDRESS),
-            alternate_logical_block_address: le64(block, at::ALTERNATE_LOGICAL_BLOCK_ADDRESS),
-            first_usable_logical_block_address: le64(block, at::FIRST_USABLE_LOGICAL_BLOCK_ADDRESS),
-            last_usable_logical_block_address: le64(block, at::LAST_USABLE_LOGICAL_BLOCK_ADDRESS),
+            my_logical_block_address: LogicalBlockAddress::new(le64(
+                block,
+                at::MY_LOGICAL_BLOCK_ADDRESS,
+            )),
+            alternate_logical_block_address: LogicalBlockAddress::new(le64(
+                block,
+                at::ALTERNATE_LOGICAL_BLOCK_ADDRESS,
+            )),
+            first_usable_logical_block_address: LogicalBlockAddress::new(le64(
+                block,
+                at::FIRST_USABLE_LOGICAL_BLOCK_ADDRESS,
+            )),
+            last_usable_logical_block_address: LogicalBlockAddress::new(le64(
+                block,
+                at::LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
+            )),
             disk_guid: guid::from_disk(
                 block[at::DISK_GUID..at::DISK_GUID + 16].try_into().unwrap(),
             ),
-            entry_array_logical_block_address: le64(block, at::ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS),
+            entry_array_logical_block_address: LogicalBlockAddress::new(le64(
+                block,
+                at::ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS,
+            )),
             entry_count: le32(block, at::ENTRY_COUNT),
             entry_size_bytes: le32(block, at::ENTRY_BYTES),
             entry_array_crc: le32(block, at::ENTRY_ARRAY_CRC),
@@ -198,9 +283,26 @@ impl Header {
     /// hold. A header that declared a larger size, which the specification permits, is rewritten as
     /// 92 bytes: a rewrite normalizes it. The block is zeroed rather than overwritten in place because the reserved tail must be
     /// zero and a caller handing us a buffer with a previous header in it is the normal case.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`] or
+    /// [`Error::BlockSizeNotPowerOfTwo`] when `block` is not an accepted logical block size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Header;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
+    /// let header = Header::decode(&disk[512..1024])?;
+    /// let mut block = [0u8; 512];
+    /// header.encode_into(&mut block)?;
+    /// assert_eq!(&block[..], &disk[512..1024]);
+    /// # Ok::<(), globally_unique_id_partition_table::Error>(())
+    /// ```
     pub fn encode_into(&self, block: &mut [u8]) -> Result<(), Error> {
-        if !is_block_size_ok(block.len()) {
-            return Err(Error::BlockSize(block.len()));
+        if !is_block_size_ok(BlockSize::new(block.len())) {
+            return Err(block_size_error(BlockSize::new(block.len())));
         }
         self.encode_fields(block);
         let crc = header_crc(&block[..HEADER_BYTES as usize]);
@@ -226,28 +328,28 @@ impl Header {
         put64(
             block,
             at::MY_LOGICAL_BLOCK_ADDRESS,
-            self.my_logical_block_address,
+            self.my_logical_block_address.get(),
         );
         put64(
             block,
             at::ALTERNATE_LOGICAL_BLOCK_ADDRESS,
-            self.alternate_logical_block_address,
+            self.alternate_logical_block_address.get(),
         );
         put64(
             block,
             at::FIRST_USABLE_LOGICAL_BLOCK_ADDRESS,
-            self.first_usable_logical_block_address,
+            self.first_usable_logical_block_address.get(),
         );
         put64(
             block,
             at::LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
-            self.last_usable_logical_block_address,
+            self.last_usable_logical_block_address.get(),
         );
         block[at::DISK_GUID..at::DISK_GUID + 16].copy_from_slice(&guid::to_disk(self.disk_guid));
         put64(
             block,
             at::ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS,
-            self.entry_array_logical_block_address,
+            self.entry_array_logical_block_address.get(),
         );
         put32(block, at::ENTRY_COUNT, self.entry_count);
         put32(block, at::ENTRY_BYTES, self.entry_size_bytes);

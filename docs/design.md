@@ -73,7 +73,7 @@ because real tools write 2048-aligned tables with gaps between the partitions.
 
 `entry_count * entry_size_bytes` taken from a hostile header overflows `usize` on a 32-bit target.
 `Header::entry_array_size_bytes` multiplies in `u64` and returns `None` when the product does not
-fit `usize`, and `check_entry_array` turns that into `Error::EntryCount`. Saturation would be
+fit `usize`, and `check_entry_array` turns that into `Error::EntryCountOverflow`. Saturation would be
 worse than an error: it would CRC a shorter buffer than the header claims and then declare the
 table good.
 
@@ -259,6 +259,11 @@ pair of functions instead of arithmetic repeated at each call site.
 **`master_boot_record` fits the protective record to any accepted block size.** The record, its
 write and its check belong to the crate of the same name; this module applies them to the first 512
 bytes of a block that may be larger.
+
+**Units are types.** A logical block address, a block size, a byte offset and a byte length are
+distinct wrappers around the underlying integer (`LogicalBlockAddress`, `BlockSize`, `ByteOffset`
+and `ByteLength`). Passing one where another belongs does not compile, rather than reading the
+wrong bytes or rejecting a good table.
 
 ## What the crate does not do
 

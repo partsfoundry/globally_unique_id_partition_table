@@ -6,8 +6,8 @@
 //! UTF-16LE code units, null-padded, a label for humans that nothing depends on: macOS leaves it
 //! zero (the Apple fixture pins that), so find a partition by type or unique GUID.
 
-use crate::Error;
 use crate::guid::{self, Uuid};
+use crate::{EntryNameBufferError, EntryNameError, EntryRangeError, LogicalBlockAddress};
 
 /// Bytes per partition entry, and the only size anything writes. The spec permits larger (any
 /// multiple of 8 that is at least 128) so entries can grow; this crate reads a larger entry by
@@ -59,33 +59,14 @@ mod at {
 /// Also the type used to *describe* a partition to
 /// [`crate::PartitionTable::create`]: what you want written and what you
 /// read back are the same thing, so there is no second "spec" struct to keep in sync.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Entry {
-    /// What the partition is for. All zeros means the entry is unused; see
-    /// [`crate::guid::types`] for the ones this crate names.
-    #[doc(alias = "PartitionTypeGUID")]
-    pub type_guid: Uuid,
-    /// Names this partition, uniquely, forever. Generated once when the partition is created.
-    #[doc(alias = "UniquePartitionGUID")]
-    pub unique_guid: Uuid,
-    /// First block of the partition.
-    ///
-    /// Name: ratified 2026-11-20.
-    #[doc(alias = "StartingLBA")]
-    pub first_logical_block_address: u64,
-    /// Last block of the partition, **inclusive**. A one-block partition has
-    /// `first_logical_block_address == last_logical_block_address`, and the off-by-one here is the
-    /// classic way to lose a sector.
-    ///
-    /// Name: ratified 2026-11-20.
-    #[doc(alias = "EndingLBA")]
-    pub last_logical_block_address: u64,
-    /// The attribute bits. See `ATTRIBUTE_*`; bits 48 to 63 are reserved for the partition type's own
-    /// use and mean whatever that type says they mean.
-    pub attributes: u64,
-    /// The label, as UTF-16 code units, null-padded. Use [`Entry::name_utf8`] to read it and
-    /// [`Entry::with_name`] to set it rather than touching this directly.
-    pub name: [u16; NAME_UNITS],
+    pub(crate) type_guid: Uuid,
+    pub(crate) unique_guid: Uuid,
+    pub(crate) first_logical_block_address: LogicalBlockAddress,
+    pub(crate) last_logical_block_address: LogicalBlockAddress,
+    pub(crate) attributes: u64,
+    pub(crate) name: [u16; NAME_UNITS],
 }
 
 impl Entry {
@@ -93,8 +74,8 @@ impl Entry {
     pub const UNUSED: Entry = Entry {
         type_guid: Uuid::nil(),
         unique_guid: Uuid::nil(),
-        first_logical_block_address: 0,
-        last_logical_block_address: 0,
+        first_logical_block_address: LogicalBlockAddress::new(0),
+        last_logical_block_address: LogicalBlockAddress::new(0),
         attributes: 0,
         name: [0; NAME_UNITS],
     };
@@ -104,11 +85,26 @@ impl Entry {
     ///
     /// Both GUIDs are the caller's: this crate has no randomness, and a GUID that is not random is
     /// not unique. A caller gets one from an entropy source.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, LogicalBlockAddress};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// );
+    /// assert_eq!(entry.blocks(), Ok(2049));
+    /// ```
     pub const fn new(
         type_guid: Uuid,
         unique_guid: Uuid,
-        first_logical_block_address: u64,
-        last_logical_block_address: u64,
+        first_logical_block_address: LogicalBlockAddress,
+        last_logical_block_address: LogicalBlockAddress,
     ) -> Entry {
         Entry {
             type_guid,
@@ -120,14 +116,111 @@ impl Entry {
         }
     }
 
-    /// The same entry with a label. `Err(`[`Error::NameTooLong`]`)` if the string does not fit in
-    /// [`NAME_UNITS`] UTF-16 code units, which is 36 for text in the Basic Multilingual Plane and
-    /// fewer once emoji get involved (each is a surrogate pair, so two units).
-    pub fn with_name(mut self, name: &str) -> Result<Entry, Error> {
+    /// The same entry with its attribute bits set to `attributes`.
+    ///
+    /// Name: ratified 2026-12-27.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, LogicalBlockAddress, entry};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// )
+    ///     .with_attributes(entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
+    /// assert_eq!(entry.attributes(), entry::ATTRIBUTE_LEGACY_BIOS_BOOTABLE);
+    /// ```
+    pub const fn with_attributes(mut self, attributes: u64) -> Entry {
+        self.attributes = attributes;
+        self
+    }
+
+    /// What the partition is for. All zeros means the entry is unused; see
+    /// [`crate::guid::types`] for the ones this crate names.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "PartitionTypeGUID")]
+    pub const fn type_guid(&self) -> Uuid {
+        self.type_guid
+    }
+
+    /// Names this partition, uniquely, forever. Generated once when the partition is created.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "UniquePartitionGUID")]
+    pub const fn unique_guid(&self) -> Uuid {
+        self.unique_guid
+    }
+
+    /// First block of the partition.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "StartingLBA")]
+    pub const fn first_logical_block_address(&self) -> LogicalBlockAddress {
+        self.first_logical_block_address
+    }
+
+    /// Last block of the partition, **inclusive**. A one-block partition has
+    /// `first_logical_block_address == last_logical_block_address`, and the off-by-one here is the
+    /// classic way to lose a sector.
+    ///
+    /// Name: ratified 2026-12-27.
+    #[doc(alias = "EndingLBA")]
+    pub const fn last_logical_block_address(&self) -> LogicalBlockAddress {
+        self.last_logical_block_address
+    }
+
+    /// The attribute bits. See `ATTRIBUTE_*`; bits 48 to 63 are reserved for the partition type's own
+    /// use and mean whatever that type says they mean.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn attributes(&self) -> u64 {
+        self.attributes
+    }
+
+    /// The label, as UTF-16 code units, null-padded. Use [`Entry::name_utf8`] to read it and
+    /// [`Entry::with_name`] to set it rather than comparing it directly.
+    ///
+    /// Name: ratified 2026-12-27.
+    pub const fn name(&self) -> [u16; NAME_UNITS] {
+        self.name
+    }
+
+    /// The same entry with a label. `Err(`[`EntryNameError::NameTooLong`]`)` if the string does
+    /// not fit in [`NAME_UNITS`] UTF-16 code units, which is 36 for text in the Basic Multilingual
+    /// Plane and fewer once emoji get involved (each is a surrogate pair, so two units).
+    ///
+    /// # Errors
+    ///
+    /// [`EntryNameError::NameTooLong`] when `name` does not fit in [`NAME_UNITS`] UTF-16 code
+    /// units.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, EntryNameError, LogicalBlockAddress};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// )
+    ///     .with_name("data")?;
+    /// assert_eq!(entry.name()[0], u16::from(b'd'));
+    /// # Ok::<(), EntryNameError>(())
+    /// ```
+    pub fn with_name(mut self, name: &str) -> Result<Entry, EntryNameError> {
         self.name = [0; NAME_UNITS];
         for (n, unit) in name.encode_utf16().enumerate() {
             if n == NAME_UNITS {
-                return Err(Error::NameTooLong);
+                return Err(EntryNameError::NameTooLong);
             }
             self.name[n] = unit;
         }
@@ -144,34 +237,82 @@ impl Entry {
     /// How many blocks the partition covers. `last_logical_block_address` is inclusive, hence the
     /// `+ 1`.
     ///
-    /// `None` when `last_logical_block_address < first_logical_block_address`, which is a malformed
-    /// entry rather than an empty partition, and also when the count does not fit in a `u64` (the
+    /// `Err(`[`EntryRangeError::EndsBeforeStart`]`)` when `last_logical_block_address <
+    /// first_logical_block_address`, which is a malformed entry rather than an empty partition,
+    /// and `Err(`[`EntryRangeError::SizeOverflow`]`)` when the count does not fit in a `u64` (the
     /// range `0 ..= u64::MAX`). [`crate::PartitionTable`] rejects both, so a partition obtained
     /// from a parsed table always has a size.
-    pub const fn blocks(&self) -> Option<u64> {
-        match self
-            .last_logical_block_address
-            .checked_sub(self.first_logical_block_address)
-        {
-            Some(span) => span.checked_add(1),
-            None => None,
+    ///
+    /// # Errors
+    ///
+    /// [`EntryRangeError::EndsBeforeStart`] when `last_logical_block_address` is below
+    /// `first_logical_block_address`, and [`EntryRangeError::SizeOverflow`] when the inclusive
+    /// count does not fit a `u64`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, EntryRangeError, LogicalBlockAddress};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// );
+    /// assert_eq!(entry.blocks()?, 2049);
+    /// # Ok::<(), EntryRangeError>(())
+    /// ```
+    pub const fn blocks(&self) -> Result<u64, EntryRangeError> {
+        let first = self.first_logical_block_address.get();
+        let last = self.last_logical_block_address.get();
+        match last.checked_sub(first) {
+            Some(span) => match span.checked_add(1) {
+                Some(count) => Ok(count),
+                None => Err(EntryRangeError::SizeOverflow),
+            },
+            None => Err(EntryRangeError::EndsBeforeStart),
         }
     }
 
     /// The label as UTF-8, written into `out`, returning how many bytes were written.
     ///
-    /// `Err(`[`Error::NameTooLong`]`)` if `out` is too small; 4 bytes per code unit
-    /// (`4 * NAME_UNITS` = 144) is always enough. An unpaired surrogate, which a hostile or
-    /// corrupt entry can carry, becomes the replacement character, `U+FFFD`: a malformed label is
-    /// no reason to hide a partition.
-    pub fn name_utf8(&self, out: &mut [u8]) -> Result<usize, Error> {
+    /// `Err(`[`EntryNameBufferError::NameBufferTooSmall`]`)` if `out` is too small; 4 bytes per
+    /// code unit (`4 * NAME_UNITS` = 144) is always enough. An unpaired surrogate, which a hostile
+    /// or corrupt entry can carry, becomes the replacement character, `U+FFFD`: a malformed label
+    /// is no reason to hide a partition.
+    ///
+    /// # Errors
+    ///
+    /// [`EntryNameBufferError::NameBufferTooSmall`] when `out` cannot hold the whole label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::{Entry, LogicalBlockAddress};
+    /// use globally_unique_id_partition_table::guid::types;
+    /// use globally_unique_id_partition_table::uuid::Uuid;
+    /// let entry = Entry::new(
+    ///     types::LINUX_FILESYSTEM,
+    ///     Uuid::nil(),
+    ///     LogicalBlockAddress::new(2048),
+    ///     LogicalBlockAddress::new(4096),
+    /// )
+    ///     .with_name("data")?;
+    /// let mut label = [0u8; 4 * globally_unique_id_partition_table::entry::NAME_UNITS];
+    /// let n = entry.name_utf8(&mut label)?;
+    /// assert_eq!(&label[..n], b"data");
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    pub fn name_utf8(&self, out: &mut [u8]) -> Result<usize, EntryNameBufferError> {
         let units = self.name.iter().position(|&u| u == 0).unwrap_or(NAME_UNITS);
         let mut written = 0;
         for ch in char::decode_utf16(self.name[..units].iter().copied()) {
             let ch = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
             let len = ch.len_utf8();
             if written + len > out.len() {
-                return Err(Error::NameTooLong);
+                return Err(EntryNameBufferError::NameBufferTooSmall);
             }
             ch.encode_utf8(&mut out[written..]);
             written += len;
@@ -180,6 +321,14 @@ impl Entry {
     }
 
     /// Decode 128 bytes. Total: there is no bit pattern this rejects, and none it loses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Entry;
+    /// let entry = Entry::decode(&[0u8; 128]);
+    /// assert_eq!(entry, Entry::UNUSED);
+    /// ```
     pub fn decode(bytes: &[u8; ENTRY_BYTES]) -> Entry {
         let mut name = [0u16; NAME_UNITS];
         for (i, unit) in name.iter_mut().enumerate() {
@@ -195,23 +344,37 @@ impl Entry {
                     .try_into()
                     .unwrap(),
             ),
-            first_logical_block_address: le64(bytes, at::FIRST_LOGICAL_BLOCK_ADDRESS),
-            last_logical_block_address: le64(bytes, at::LAST_LOGICAL_BLOCK_ADDRESS),
+            first_logical_block_address: LogicalBlockAddress::new(le64(
+                bytes,
+                at::FIRST_LOGICAL_BLOCK_ADDRESS,
+            )),
+            last_logical_block_address: LogicalBlockAddress::new(le64(
+                bytes,
+                at::LAST_LOGICAL_BLOCK_ADDRESS,
+            )),
             attributes: le64(bytes, at::ATTRIBUTES),
             name,
         }
     }
 
     /// The 128 bytes this entry is on disk. Inverse of [`Entry::decode`], proved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use globally_unique_id_partition_table::Entry;
+    /// let bytes = Entry::UNUSED.encode();
+    /// assert_eq!(Entry::decode(&bytes), Entry::UNUSED);
+    /// ```
     pub fn encode(&self) -> [u8; ENTRY_BYTES] {
         let mut bytes = [0u8; ENTRY_BYTES];
         bytes[at::TYPE_GUID..at::TYPE_GUID + 16].copy_from_slice(&guid::to_disk(self.type_guid));
         bytes[at::UNIQUE_GUID..at::UNIQUE_GUID + 16]
             .copy_from_slice(&guid::to_disk(self.unique_guid));
         bytes[at::FIRST_LOGICAL_BLOCK_ADDRESS..at::FIRST_LOGICAL_BLOCK_ADDRESS + 8]
-            .copy_from_slice(&self.first_logical_block_address.to_le_bytes());
+            .copy_from_slice(&self.first_logical_block_address.get().to_le_bytes());
         bytes[at::LAST_LOGICAL_BLOCK_ADDRESS..at::LAST_LOGICAL_BLOCK_ADDRESS + 8]
-            .copy_from_slice(&self.last_logical_block_address.to_le_bytes());
+            .copy_from_slice(&self.last_logical_block_address.get().to_le_bytes());
         bytes[at::ATTRIBUTES..at::ATTRIBUTES + 8].copy_from_slice(&self.attributes.to_le_bytes());
         for (i, unit) in self.name.iter().enumerate() {
             let o = at::NAME + i * 2;
@@ -228,8 +391,8 @@ impl Entry {
     pub const fn overlaps(&self, other: &Entry) -> bool {
         self.is_used()
             && other.is_used()
-            && self.first_logical_block_address <= other.last_logical_block_address
-            && other.first_logical_block_address <= self.last_logical_block_address
+            && self.first_logical_block_address.get() <= other.last_logical_block_address.get()
+            && other.first_logical_block_address.get() <= self.last_logical_block_address.get()
     }
 }
 

@@ -9,7 +9,7 @@
 
 use globally_unique_id_partition_table::guid::types;
 use globally_unique_id_partition_table::{
-    BackupMismatch, Entry, Error, MasterBootRecordError, PartitionTable, entry,
+    BackupMismatchError, BlockSize, Entry, Error, MasterBootRecordError, PartitionTable, entry,
 };
 use uuid::Uuid;
 
@@ -21,6 +21,10 @@ const APPLE_TAIL: &[u8] = include_bytes!("fixtures/apple-64m.tail");
 const BLOCK: usize = 512;
 /// 64 MiB of 512-byte blocks. Both fixtures are this size.
 const BLOCKS: u64 = 131_072;
+
+fn block_size(n: usize) -> BlockSize {
+    BlockSize::new(n)
+}
 
 /// The primary header block and the whole primary entry array, out of a `.head` fixture.
 fn primary(head: &[u8]) -> (&[u8], &[u8]) {
@@ -45,7 +49,7 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     let (header, array) = primary(SGDISK_HEAD);
     let table = PartitionTable::parse(header, array).expect("sgdisk writes a valid GPT");
 
-    assert_eq!(table.block_size_bytes(), BLOCK);
+    assert_eq!(table.logical_block_size_bytes().size_bytes(), BLOCK);
     assert_eq!(table.block_count(), BLOCKS);
     assert_eq!(
         table.disk_guid(),
@@ -54,47 +58,50 @@ fn sgdisk_writes_a_table_we_accept_whole() {
     );
     assert_eq!(table.entry_count(), 128);
     assert_eq!(
-        table.first_usable_logical_block_address(),
+        table.first_usable_logical_block_address().get(),
         34,
         "1 MBR + 1 header + 32 array"
     );
-    assert_eq!(table.last_usable_logical_block_address(), BLOCKS - 34);
-    assert_eq!(table.primary_entry_array_logical_block_address(), 2);
+    assert_eq!(table.last_usable_logical_block_address().get(), BLOCKS - 34);
+    assert_eq!(table.primary_entry_array_logical_block_address().get(), 2);
     assert_eq!(
-        table.backup_entry_array_logical_block_address(),
+        table.backup_entry_array_logical_block_address().get(),
         BLOCKS - 33
     );
-    assert_eq!(table.backup_header_logical_block_address(), BLOCKS - 1);
+    assert_eq!(
+        table.backup_header_logical_block_address().get(),
+        BLOCKS - 1
+    );
 
     let parts: Vec<_> = table.partitions().collect();
     assert_eq!(parts.len(), 3);
 
     assert_eq!(parts[0].0, 0, "sgdisk partition 1 is array index 0");
-    assert_eq!(parts[0].1.type_guid, types::EFI_SYSTEM);
-    assert_eq!(parts[0].1.first_logical_block_address, 2048);
-    assert_eq!(parts[0].1.last_logical_block_address, 10239);
-    assert_eq!(parts[0].1.blocks(), Some(8192), "4 MiB");
+    assert_eq!(parts[0].1.type_guid(), types::EFI_SYSTEM);
+    assert_eq!(parts[0].1.first_logical_block_address().get(), 2048);
+    assert_eq!(parts[0].1.last_logical_block_address().get(), 10239);
+    assert_eq!(parts[0].1.blocks(), Ok(8192), "4 MiB");
     assert_eq!(name_of(&parts[0].1), "EFI system");
 
-    assert_eq!(parts[1].1.type_guid, types::LINUX_FILESYSTEM);
+    assert_eq!(parts[1].1.type_guid(), types::LINUX_FILESYSTEM);
     assert_eq!(name_of(&parts[1].1), "linux root");
-    assert_eq!(parts[1].1.blocks(), Some(20480), "10 MiB");
+    assert_eq!(parts[1].1.blocks(), Ok(20480), "10 MiB");
     assert_eq!(
-        parts[1].1.unique_guid,
+        parts[1].1.unique_guid(),
         Uuid::try_parse_ascii(b"11111111-2222-4333-8444-555555555502").unwrap()
     );
 
     // A type GUID this crate has no name for, read back exactly from a disk written by a tool that
     // has never heard of it: the crate keeps the value and names nothing it does not know.
     let private_type = Uuid::try_parse_ascii(b"EC5CC08B-D749-4434-AC38-A274C50385BA").unwrap();
-    assert_eq!(parts[2].1.type_guid, private_type);
-    assert_eq!(types::name(parts[2].1.type_guid), None);
+    assert_eq!(parts[2].1.type_guid(), private_type);
+    assert_eq!(types::name(parts[2].1.type_guid()), None);
     // The fixture's label is "cricker data", from before the operating system was renamed, on purpose: a pre-rename disk is the recovery case, and the GUID, not the label, is
     // what is recognized.
     assert_eq!(name_of(&parts[2].1), "cricker data");
     assert_eq!(
-        parts[2].1.last_logical_block_address,
-        table.last_usable_logical_block_address()
+        parts[2].1.last_logical_block_address().get(),
+        table.last_usable_logical_block_address().get()
     );
 }
 
@@ -123,13 +130,13 @@ fn macos_writes_a_table_we_accept_whole() {
     // Same geometry as sgdisk's, independently arrived at. 128 entries at 128 bytes is not in the
     // spec as a requirement, it is just what everybody does, and these two disks agree on it.
     assert_eq!(table.entry_count(), 128);
-    assert_eq!(table.first_usable_logical_block_address(), 34);
-    assert_eq!(table.last_usable_logical_block_address(), BLOCKS - 34);
+    assert_eq!(table.first_usable_logical_block_address().get(), 34);
+    assert_eq!(table.last_usable_logical_block_address().get(), BLOCKS - 34);
 
     let parts: Vec<_> = table.partitions().collect();
     assert_eq!(parts.len(), 2);
-    assert_eq!(parts[0].1.type_guid, types::MICROSOFT_BASIC_DATA);
-    assert_eq!(parts[1].1.type_guid, types::APPLE_HFS_PLUS);
+    assert_eq!(parts[0].1.type_guid(), types::MICROSOFT_BASIC_DATA);
+    assert_eq!(parts[1].1.type_guid(), types::APPLE_HFS_PLUS);
 }
 
 /// **macOS does not write GPT partition names**, and finding that out is why the Apple fixture is
@@ -143,7 +150,7 @@ fn macos_leaves_the_partition_names_empty_and_sgdisk_does_not() {
     let (header, array) = primary(APPLE_HEAD);
     let apple = PartitionTable::parse(header, array).unwrap();
     for (index, part) in apple.partitions() {
-        assert_eq!(part.name, [0u16; entry::NAME_UNITS], "entry {index}");
+        assert_eq!(part.name(), [0u16; entry::NAME_UNITS], "entry {index}");
         assert_eq!(name_of(&part), "");
     }
 
@@ -226,7 +233,7 @@ fn creating_the_same_table_from_scratch_matches_sgdisk_byte_for_byte() {
     let mut rebuilt_array = [0u8; globally_unique_id_partition_table::ENTRY_ARRAY_BYTES];
     let rebuilt = PartitionTable::create(
         original.disk_guid(),
-        BLOCK,
+        block_size(BLOCK),
         original.block_count(),
         &parts,
         &mut rebuilt_array,
@@ -234,16 +241,16 @@ fn creating_the_same_table_from_scratch_matches_sgdisk_byte_for_byte() {
     .unwrap();
 
     assert_eq!(
-        rebuilt.first_usable_logical_block_address(),
-        original.first_usable_logical_block_address()
+        rebuilt.first_usable_logical_block_address().get(),
+        original.first_usable_logical_block_address().get()
     );
     assert_eq!(
-        rebuilt.last_usable_logical_block_address(),
-        original.last_usable_logical_block_address()
+        rebuilt.last_usable_logical_block_address().get(),
+        original.last_usable_logical_block_address().get()
     );
     assert_eq!(
-        rebuilt.backup_entry_array_logical_block_address(),
-        original.backup_entry_array_logical_block_address()
+        rebuilt.backup_entry_array_logical_block_address().get(),
+        original.backup_entry_array_logical_block_address().get()
     );
     assert_eq!(rebuilt.entry_array(), original.entry_array());
 
@@ -368,53 +375,111 @@ fn a_backup_that_belongs_to_another_disk_is_refused_field_by_field() {
         .check_backup(backup_header_block, backup_array)
         .unwrap();
 
-    let mut header =
-        globally_unique_id_partition_table::Header::decode(backup_header_block).unwrap();
-    let mut block = [0u8; BLOCK];
+    let canonical: [u8; BLOCK] = backup_header_block.try_into().unwrap();
+
+    // UEFI 2.10 section 5.3.2 header field offsets.
+    const MY_LOGICAL_BLOCK_ADDRESS: usize = 24;
+    const ALTERNATE_LOGICAL_BLOCK_ADDRESS: usize = 32;
+    const LAST_USABLE_LOGICAL_BLOCK_ADDRESS: usize = 48;
+    const DISK_GUID: usize = 56;
+    const ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS: usize = 72;
+    const ENTRY_COUNT: usize = 80;
+    const ENTRY_ARRAY_CRC: usize = 88;
 
     /// One field of the backup header, damaged, and the mismatch it must produce.
-    type Case = (
-        fn(&mut globally_unique_id_partition_table::Header),
-        BackupMismatch,
-    );
+    type Case = (fn(&mut [u8]), BackupMismatchError);
 
     let cases: [Case; 6] = [
         (
-            |h| h.my_logical_block_address += 1,
-            BackupMismatch::MyLogicalBlockAddress,
+            |b| {
+                set_u64(
+                    b,
+                    MY_LOGICAL_BLOCK_ADDRESS,
+                    get_u64(b, MY_LOGICAL_BLOCK_ADDRESS) + 1,
+                );
+            },
+            BackupMismatchError::MyLogicalBlockAddress,
         ),
         (
-            |h| h.alternate_logical_block_address += 1,
-            BackupMismatch::AlternateLogicalBlockAddress,
+            |b| {
+                set_u64(
+                    b,
+                    ALTERNATE_LOGICAL_BLOCK_ADDRESS,
+                    get_u64(b, ALTERNATE_LOGICAL_BLOCK_ADDRESS) + 1,
+                );
+            },
+            BackupMismatchError::AlternateLogicalBlockAddress,
         ),
-        (|h| h.disk_guid = Uuid::nil(), BackupMismatch::DiskGuid),
         (
-            |h| h.last_usable_logical_block_address -= 1,
-            BackupMismatch::LastUsableLogicalBlockAddress,
+            |b| b[DISK_GUID..DISK_GUID + 16].fill(0),
+            BackupMismatchError::DiskGuid,
         ),
-        (|h| h.entry_count -= 1, BackupMismatch::EntryCount),
-        (|h| h.entry_array_crc ^= 1, BackupMismatch::EntryArrayCrc),
+        (
+            |b| {
+                set_u64(
+                    b,
+                    LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
+                    get_u64(b, LAST_USABLE_LOGICAL_BLOCK_ADDRESS) - 1,
+                );
+            },
+            BackupMismatchError::LastUsableLogicalBlockAddress,
+        ),
+        (
+            |b| set_u32(b, ENTRY_COUNT, get_u32(b, ENTRY_COUNT) - 1),
+            BackupMismatchError::EntryCount,
+        ),
+        (
+            |b| set_u32(b, ENTRY_ARRAY_CRC, get_u32(b, ENTRY_ARRAY_CRC) ^ 1),
+            BackupMismatchError::EntryArrayCrc,
+        ),
     ];
     for (mutate, expected) in cases {
-        let original = header;
-        mutate(&mut header);
-        header.encode_into(&mut block).unwrap();
+        let mut block = canonical;
+        mutate(&mut block);
+        reforge(&mut block);
         assert_eq!(
             table.check_backup(&block, backup_array),
             Err(Error::Backup(expected)),
             "expected {expected:?}"
         );
-        header = original;
     }
 
     // A backup header that is internally consistent but sits at the wrong LBA: the CRC is fine,
     // every field agrees, and it is still not this disk's backup.
-    header.entry_array_logical_block_address += 1;
-    header.encode_into(&mut block).unwrap();
+    let mut block = canonical;
+    let lba = get_u64(&block, ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS);
+    set_u64(&mut block, ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS, lba + 1);
+    reforge(&mut block);
     assert_eq!(
         table.check_backup(&block, backup_array),
-        Err(Error::Backup(BackupMismatch::EntryArrayLogicalBlockAddress))
+        Err(Error::Backup(
+            BackupMismatchError::EntryArrayLogicalBlockAddress
+        ))
     );
+}
+
+/// Recompute the header CRC after a patch, so the forgery reaches the field comparisons.
+fn reforge(block: &mut [u8]) {
+    let hsize = u32::from_le_bytes(block[12..16].try_into().unwrap()) as usize;
+    block[16..20].fill(0);
+    let crc = globally_unique_id_partition_table::crc::crc32(&block[..hsize]);
+    block[16..20].copy_from_slice(&crc.to_le_bytes());
+}
+
+fn get_u32(block: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(block[offset..offset + 4].try_into().unwrap())
+}
+
+fn set_u32(block: &mut [u8], offset: usize, value: u32) {
+    block[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn get_u64(block: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(block[offset..offset + 8].try_into().unwrap())
+}
+
+fn set_u64(block: &mut [u8], offset: usize, value: u64) {
+    block[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
 }
 
 /// A hybrid MBR is refused, and named.
@@ -452,7 +517,7 @@ fn one_disks_primary_with_a_foreign_backup_is_caught() {
     let (apple_array, apple_header) = backup(APPLE_TAIL);
     assert_eq!(
         table.check_backup(apple_header, apple_array),
-        Err(Error::Backup(BackupMismatch::DiskGuid))
+        Err(Error::Backup(BackupMismatchError::DiskGuid))
     );
 }
 
@@ -472,7 +537,7 @@ fn the_backup_alone_restores_the_primary_byte_for_byte() {
     table.write_primary_header(&mut restored).unwrap();
     assert_eq!(&restored[..], header_block, "the primary header, restored");
     assert_eq!(table.entry_array(), original.entry_array());
-    assert_eq!(table.primary_entry_array_logical_block_address(), 2);
+    assert_eq!(table.primary_entry_array_logical_block_address().get(), 2);
     assert_eq!(table.partitions().count(), 3);
     table
         .check_backup(backup_header_block, backup_array)
@@ -487,7 +552,10 @@ fn parse_backup_refuses_a_primary_a_wrong_size_and_a_damaged_array() {
 
     assert!(matches!(
         PartitionTable::parse_backup(header_block, array, BLOCKS),
-        Err(Error::NotBackup { claimed_block: 1 })
+        Err(Error::NotBackup {
+            claimed_block,
+            ..
+        }) if claimed_block.get() == 1
     ));
     assert!(matches!(
         PartitionTable::parse_backup(backup_header_block, backup_array, BLOCKS + 1),
@@ -507,20 +575,12 @@ fn a_table_cloned_onto_another_size_of_disk_is_refused_by_the_size_check() {
     let (header_block, array) = primary(SGDISK_HEAD);
     let table = PartitionTable::parse(header_block, array).unwrap();
     assert_eq!(table.check_disk_size(BLOCKS), Ok(()));
-    assert_eq!(
-        table.check_disk_size(BLOCKS * 2),
-        Err(Error::DiskSize {
-            header: BLOCKS,
-            device: BLOCKS * 2
-        })
-    );
-    assert_eq!(
-        table.check_disk_size(BLOCKS - 1),
-        Err(Error::DiskSize {
-            header: BLOCKS,
-            device: BLOCKS - 1
-        })
-    );
+    let wrong = table.check_disk_size(BLOCKS * 2).unwrap_err();
+    assert_eq!(wrong.header_blocks, BLOCKS);
+    assert_eq!(wrong.device_blocks, BLOCKS * 2);
+    let wrong = table.check_disk_size(BLOCKS - 1).unwrap_err();
+    assert_eq!(wrong.header_blocks, BLOCKS);
+    assert_eq!(wrong.device_blocks, BLOCKS - 1);
 }
 
 /// A record with a type and no blocks is noise a reader may skip, not a hybrid MBR.
@@ -549,13 +609,13 @@ fn a_table_debug_prints_a_summary_and_every_refusal_is_an_error() {
     assert!(shown.len() < 600, "{} characters", shown.len());
     assert!(shown.contains("used_entries: 3"));
 
-    let boxed: Box<dyn core::error::Error> = Box::new(Error::Backup(BackupMismatch::DiskGuid));
+    let boxed: Box<dyn core::error::Error> = Box::new(Error::Backup(BackupMismatchError::DiskGuid));
     assert_eq!(
         boxed.to_string(),
-        "the backup header disagrees about the disk GUID"
+        "the backup header disagrees with the primary"
     );
     assert_eq!(
         Error::MasterBootRecord(MasterBootRecordError::DuplicateRecord { index: 1 }).to_string(),
-        "the protective MBR is wrong: record 1 is a second partition: a hybrid MBR"
+        "the protective MBR is wrong"
     );
 }

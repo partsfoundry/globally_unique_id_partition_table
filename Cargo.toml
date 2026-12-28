@@ -6,7 +6,17 @@ rust-version = "1.89"
 description = "The GUID Partition Table (UEFI 2.10 section 5.3) as pure computation: parse, validate and build a table from bytes, with Kani-proven codecs"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/globally_unique_id_partition_table"
+documentation = "https://docs.rs/globally_unique_id_partition_table"
 readme = "README.md"
+include = [
+    "/src/**",
+    "/tests/**",
+    "/falsifications/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 keywords = ["no-std", "gpt", "partition-table", "kani"]
 categories = ["no-std", "embedded", "filesystem", "parser-implementations"]
 publish = false     # set to `true` only in the release that publishes

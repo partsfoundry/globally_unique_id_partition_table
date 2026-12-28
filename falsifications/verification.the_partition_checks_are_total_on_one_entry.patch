@@ -7,16 +7,17 @@ partition written there would overwrite the backup entry array.
 Expected to fail: the assertion that an accepted used entry ends at or before the last usable
 block.
 
-Region: 1 src/table.rs check_partitions sha256:3d001f50537dfbe78cbbe067a6c85bd1b2400ddb2e5943e4c12e79af4756c1b2
+Region: 1 src/table.rs check_partitions sha256:1b4dd03fe3bc5b07ecf7b8a9cbe526006d86bc2a062f3cb0aeb718cf466563ec
 
 diff --git a/src/table.rs b/src/table.rs
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -598,7 +598,6 @@
-             return Err(Error::PartitionRange { index: i });
+@@ -802,8 +802,7 @@
+         if e.last_logical_block_address < e.first_logical_block_address {
+             return Err(Error::PartitionRange { index: i, offset });
          }
          if e.first_logical_block_address < header.first_usable_logical_block_address
 -            || e.last_logical_block_address > header.last_usable_logical_block_address
          {
-             return Err(Error::PartitionOutsideUsable { index: i });
+             return Err(Error::PartitionOutsideUsable { index: i, offset });
          }

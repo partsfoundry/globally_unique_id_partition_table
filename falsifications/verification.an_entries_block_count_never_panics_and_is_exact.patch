@@ -6,25 +6,25 @@ them off.
 
 Expected to fail: the arithmetic overflow check in `blocks`, reached through the harness's `blocks` call.
 
-Region: 1 src/entry.rs Entry::blocks sha256:ac9e38be98e0497634161bd260fcf6a22deeaab53fb21851bd9c4e656d28f1de
+Region: 1 src/entry.rs Entry::blocks sha256:40f0919881a7f3f6f15148944fe5f0233bbd4860a568ce16556219197377ecf2
 
 diff --git a/src/entry.rs b/src/entry.rs
 --- a/src/entry.rs
 +++ b/src/entry.rs
-@@ -149,12 +149,10 @@
-     /// range `0 ..= u64::MAX`). [`crate::PartitionTable`] rejects both, so a partition obtained
-     /// from a parsed table always has a size.
-     pub const fn blocks(&self) -> Option<u64> {
--        match self
--            .last_logical_block_address
--            .checked_sub(self.first_logical_block_address)
--        {
--            Some(span) => span.checked_add(1),
--            None => None,
-+        if self.last_logical_block_address < self.first_logical_block_address {
-+            None
+@@ -267,12 +267,10 @@
+     pub const fn blocks(&self) -> Result<u64, EntryRangeError> {
+         let first = self.first_logical_block_address.get();
+         let last = self.last_logical_block_address.get();
+-        match last.checked_sub(first) {
+-            Some(span) => match span.checked_add(1) {
+-                Some(count) => Ok(count),
+-                None => Err(EntryRangeError::SizeOverflow),
+-            },
+-            None => Err(EntryRangeError::EndsBeforeStart),
++        if last < first {
++            Err(EntryRangeError::EndsBeforeStart)
 +        } else {
-+            Some(self.last_logical_block_address - self.first_logical_block_address + 1)
++            Ok(last - first + 1)
          }
      }
  
