@@ -1240,8 +1240,7 @@ fn table_methods_refuse_a_block_of_another_size() {
     ));
 }
 
-/// **The remaining refusals are pinned.** Each went through no test, so a check could stop
-/// refusing and the suite would not notice.
+/// **The remaining refusals are pinned.** Each refusal here is reached by no other test.
 #[test]
 fn the_remaining_refusals_are_pinned() {
     assert!(matches!(
@@ -1260,6 +1259,10 @@ fn the_remaining_refusals_are_pinned() {
         parse_patched(|b| set_u64(b, ALTERNATE_LOGICAL_BLOCK_ADDRESS, u64::MAX)),
         Err(Error::AddressOverflow)
     ));
+    assert!(matches!(
+        parse_patched(|b| set_u64(b, ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS, u64::MAX)),
+        Err(Error::AddressOverflow)
+    ));
 
     // A declared header size past the block is refused before the CRC is computed, so this block
     // cannot be reforged.
@@ -1275,5 +1278,17 @@ fn the_remaining_refusals_are_pinned() {
     assert!(matches!(
         PartitionTable::parse_backup(disk.backup(), &disk.array, 0),
         Err(Error::ZeroBlockCount)
+    ));
+
+    let mut backup_block: [u8; BLOCK] = disk.backup().try_into().unwrap();
+    set_u64(
+        &mut backup_block,
+        ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS,
+        u64::MAX,
+    );
+    reforge(&mut backup_block);
+    assert!(matches!(
+        PartitionTable::parse_backup(&backup_block, &disk.array, BLOCKS),
+        Err(Error::AddressOverflow)
     ));
 }
