@@ -429,7 +429,8 @@ pub enum SpanError {
     ///
     /// Name: ratified 2026-12-27.
     ZeroLength,
-    /// The range's last wanted byte is past the end of a 64-bit address.
+    /// The range's last byte, counted from the start of its first transfer block, overflows a
+    /// `u64`.
     ///
     /// Name: ratified 2026-12-27.
     RangeOverflow,
@@ -437,10 +438,6 @@ pub enum SpanError {
     ///
     /// Name: ratified 2026-12-27.
     BlockOverflow,
-    /// The range starts past the largest offset a `usize` can hold.
-    ///
-    /// Name: ratified 2026-12-27.
-    OffsetPastUsize,
     /// The buffer size overflows a 64-bit byte count.
     ///
     /// Name: ratified 2026-12-27.
@@ -744,11 +741,12 @@ impl core::fmt::Display for SpanError {
         f.write_str(match self {
             SpanError::ZeroTransferSize => "a transfer size of zero covers no block",
             SpanError::ZeroLength => "a zero-length range covers no block",
-            SpanError::RangeOverflow => "the range's last byte is past the end of a 64-bit address",
+            SpanError::RangeOverflow => {
+                "the range's last byte, counted from the start of its first transfer block, overflows a 64-bit count"
+            }
             SpanError::BlockOverflow => {
                 "the run of blocks is past the end of a 64-bit block address"
             }
-            SpanError::OffsetPastUsize => "the offset does not fit this host's usize",
             SpanError::BufferOverflow => "the buffer size overflows a 64-bit byte count",
             SpanError::BufferTooLarge => "the buffer size does not fit this host's usize",
         })
@@ -919,7 +917,6 @@ mod tests {
             SpanError::ZeroLength,
             SpanError::RangeOverflow,
             SpanError::BlockOverflow,
-            SpanError::OffsetPastUsize,
             SpanError::BufferOverflow,
             SpanError::BufferTooLarge,
         ]);

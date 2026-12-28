@@ -99,7 +99,7 @@ impl<'a> PartitionTable<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`], [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`], [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`], [`Error::HeaderCrc`], [`Error::NotBackup`], [`Error::Backup`], [`Error::ZeroBlockCount`], [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`], [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`], [`Error::EntryArrayCrc`], [`Error::UsableRangeReachesBackup`], [`Error::BackupArrayOverlapsHeader`], [`Error::AddressOverflow`], [`Error::UsableRange`], [`Error::PrimaryTableOverlapsUsable`], [`Error::DiskShorterThanBackup`], [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`], [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`], [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`], [`Error::HeaderCrc`], [`Error::NotBackup`], [`Error::Backup`], [`Error::ZeroBlockCount`], [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`], [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`], [`Error::EntryArrayCrc`], [`Error::UsableRangeReachesBackup`], [`Error::BackupArrayOverlapsHeader`], [`Error::AddressOverflow`], [`Error::UsableRange`], [`Error::PrimaryTableOverlapsUsable`], [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
     ///
     /// # Examples
     ///
@@ -356,8 +356,6 @@ impl<'a> PartitionTable<'a> {
     /// [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`],
     /// [`Error::BlockTailNotZero`] and [`Error::HeaderCrc`] from [`Header::decode`],
     /// [`Error::Backup`] with the first field that differs, and
-    /// [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`],
-    /// [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`],
     /// [`Error::EntryArrayTruncated`] and [`Error::EntryArrayCrc`] from the entry-array check.
     ///
     /// # Examples

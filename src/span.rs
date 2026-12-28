@@ -76,9 +76,9 @@ impl Span {
     ///
     /// [`SpanError::ZeroTransferSize`] when `transfer_size_bytes` is zero,
     /// [`SpanError::ZeroLength`] when `length_bytes` is zero, [`SpanError::RangeOverflow`] when
-    /// the last wanted byte is past the end of a `u64`, [`SpanError::BlockOverflow`] when the run
-    /// of blocks is past the end of a `u64`, and [`SpanError::OffsetPastUsize`] when the offset
-    /// does not fit this host's `usize`.
+    /// the range's last byte, counted from the start of its first transfer block, overflows a
+    /// `u64`, and [`SpanError::BlockOverflow`] when the run of blocks is past the end of a
+    /// `u64`.
     ///
     /// # Examples
     ///
@@ -117,10 +117,6 @@ impl Span {
         // The read must still name a block: `first_block + blocks` is the one past the end.
         if first_block.checked_add(blocks).is_none() {
             return Err(SpanError::BlockOverflow);
-        }
-        // A 32-bit host cannot hold an offset past `usize::MAX`; refuse rather than truncate.
-        if offset > usize::MAX as u64 {
-            return Err(SpanError::OffsetPastUsize);
         }
         Ok(Span {
             first_block,
