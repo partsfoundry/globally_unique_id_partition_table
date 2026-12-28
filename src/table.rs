@@ -38,36 +38,41 @@ impl core::fmt::Debug for PartitionTable<'_> {
 impl<'a> PartitionTable<'a> {
     /// Parse a primary GPT.
     ///
-    /// `header_block` is the block read from LBA 1, and its length is the logical block size.
-    /// `entry_array` is read from the header's `PartitionEntryLBA` and may run past the array. That
-    /// field is not always block 2: [`Header::decode`] the block from LBA 1 first, read
-    /// [`Header::entry_array_logical_block_address`] and as many blocks as the array needs, then call `parse`.
-    /// Bytes read from the wrong block fail as [`Error::EntryArrayCrc`] or
-    /// [`Error::PrimaryTableOverlapsUsable`].
+    /// `header_block` is the block read from LBA 1; its length is the logical block size. `entry_array` is the header's `PartitionEntryLBA` bytes and
+    /// may be longer. That block is not always LBA 2: decode the header first, read [`Header::entry_array_logical_block_address`] for as many blocks as
+    /// the array needs, then call `parse`. A wrong block fails as [`Error::EntryArrayCrc`] or [`Error::PrimaryTableOverlapsUsable`].
     ///
-    /// `parse` takes the disk's size from the header (`alternate_logical_block_address + 1`) and never sees the
-    /// device. After it succeeds a caller runs three more checks: [`Self::check_disk_size`]
-    /// against the device, [`Self::check_backup`] against the last block, and
-    /// [`Self::check_protective_master_boot_record`] against LBA 0.
+    /// `parse` takes the disk size from the header and never sees the device; check it with [`Self::check_disk_size`], [`Self::check_backup`] and
+    /// [`Self::check_protective_master_boot_record`].
     ///
-    /// Refuses a bad header ([`Header::decode`]), a bad array CRC, a table that intrudes on the
-    /// usable range, a used partition outside it, and two partitions that overlap. The backup is
-    /// a second read, left to [`PartitionTable::check_backup`].
+    /// Refuses a bad header ([`Header::decode`]), array or layout; the backup is a separate check.
     ///
     /// # Errors
     ///
-    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`], [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`], [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`], [`Error::HeaderCrc`], [`Error::NotPrimary`], [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`], [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`], [`Error::EntryArrayCrc`], [`Error::UsableRange`], [`Error::AddressOverflow`], [`Error::EntryArrayAtOrBelowHeader`], [`Error::PrimaryTableOverlapsUsable`], [`Error::DiskShorterThanBackup`], [`Error::UsableRangeReachesBackup`], [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
+    /// [`Error::BlockSizeTooSmall`]
+    /// [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`], [`Error::Signature`]
+    /// [`Error::Revision`], [`Error::HeaderSizeTooSmall`], [`Error::HeaderSizePastBlock`]
+    /// [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`], [`Error::HeaderCrc`]
+    /// [`Error::NotPrimary`], [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`]
+    /// [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`]
+    /// [`Error::EntryArrayCrc`], [`Error::UsableRange`], [`Error::AddressOverflow`]
+    /// [`Error::EntryArrayAtOrBelowHeader`], [`Error::PrimaryTableOverlapsUsable`]
+    /// [`Error::DiskShorterThanBackup`], [`Error::UsableRangeReachesBackup`]
+    /// [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`], [`Error::PartitionsOverlap`].
     ///
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::{PartitionTable, guid::types};
-    /// # let disk = globally_unique_id_partition_table::testing::sample_disk();
-    /// let table = PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
+    /// # let disk = globally_unique_id_partition_table::testing::sample_disk(); let table = globally_unique_id_partition_table::PartitionTable::parse(&disk[512..1024], &disk[1024..1024 + 16384])?;
     /// for (index, part) in table.partitions() {
-    ///     let mut label = [0u8; 4 * globally_unique_id_partition_table::entry::NAME_UNITS];
-    ///     let n = part.name_utf8(&mut label)?;
-    ///     println!("{}: {} blocks of {}, {:?}", index + 1, part.blocks()?, types::name(part.type_guid()).unwrap_or("unknown"), core::str::from_utf8(&label[..n])?);
+    ///     let mut label = [0u8; 4 * globally_unique_id_partition_table::entry::NAME_UNITS]; let n = part.name_utf8(&mut label)?;
+    ///     println!(
+    ///         "{}: {} blocks of {}, {:?}",
+    ///         index + 1,
+    ///         part.blocks()?,
+    ///         globally_unique_id_partition_table::guid::types::name(part.type_guid()).unwrap_or("unknown"),
+    ///         core::str::from_utf8(&label[..n])?,
+    ///     );
     /// }
     /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
@@ -99,22 +104,23 @@ impl<'a> PartitionTable<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`], [`Error::Signature`], [`Error::Revision`], [`Error::HeaderSizeTooSmall`], [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`], [`Error::BlockTailNotZero`], [`Error::HeaderCrc`], [`Error::NotBackup`], [`Error::Backup`], [`Error::ZeroBlockCount`], [`Error::EntrySizeTooSmall`], [`Error::EntrySizeNotMultipleOfEight`], [`Error::ZeroEntryCount`], [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`], [`Error::EntryArrayCrc`], [`Error::UsableRangeReachesBackup`], [`Error::BackupArrayOverlapsHeader`], [`Error::AddressOverflow`], [`Error::UsableRange`], [`Error::PrimaryTableOverlapsUsable`], [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`]
+    /// [`Error::BlockSizeNotPowerOfTwo`], [`Error::Signature`], [`Error::Revision`]
+    /// [`Error::HeaderSizeTooSmall`], [`Error::HeaderSizePastBlock`], [`Error::ReservedNotZero`]
+    /// [`Error::BlockTailNotZero`], [`Error::HeaderCrc`], [`Error::NotBackup`]
+    /// [`Error::Backup`], [`Error::ZeroBlockCount`], [`Error::EntrySizeTooSmall`]
+    /// [`Error::EntrySizeNotMultipleOfEight`], [`Error::ZeroEntryCount`]
+    /// [`Error::EntryCountOverflow`], [`Error::EntryArrayTruncated`], [`Error::EntryArrayCrc`]
+    /// [`Error::UsableRangeReachesBackup`], [`Error::BackupArrayOverlapsHeader`]
+    /// [`Error::AddressOverflow`], [`Error::UsableRange`], [`Error::PrimaryTableOverlapsUsable`]
+    /// [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`], [`Error::PartitionsOverlap`].
     ///
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::{
-    /// #     BlockSize, ENTRY_ARRAY_BYTES, PartitionTable, uuid::Uuid,
-    /// # };
+    /// # use globally_unique_id_partition_table::{BlockSize, ENTRY_ARRAY_BYTES, PartitionTable, uuid::Uuid};
     /// let mut array = [0u8; ENTRY_ARRAY_BYTES];
-    /// let table = PartitionTable::create(
-    ///     Uuid::nil(),
-    ///     BlockSize::new(512),
-    ///     131_072,
-    ///     &[],
-    ///     &mut array,
-    /// )?;
+    /// let table = PartitionTable::create(Uuid::nil(), BlockSize::new(512), 131_072, &[], &mut array)?;
     /// let mut backup = [0u8; 512];
     /// table.write_backup_header(&mut backup)?;
     /// let restored = PartitionTable::parse_backup(&backup, table.entry_array(), 131_072)?;
@@ -228,13 +234,16 @@ impl<'a> PartitionTable<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`], [`Error::BlockSizeNotPowerOfTwo`], [`Error::EntryArrayTooShort`], [`Error::EntryArrayNotWholeEntry`], [`Error::EntryArrayTooManyEntries`], [`Error::TooManyPartitions`], [`Error::DiskTooSmall`], [`Error::PartitionRange`], [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
+    /// [`Error::BlockSizeTooSmall`], [`Error::BlockSizeTooLarge`]
+    /// [`Error::BlockSizeNotPowerOfTwo`], [`Error::EntryArrayTooShort`]
+    /// [`Error::EntryArrayNotWholeEntry`], [`Error::EntryArrayTooManyEntries`]
+    /// [`Error::TooManyPartitions`], [`Error::DiskTooSmall`], [`Error::PartitionRange`]
+    /// [`Error::PartitionOutsideUsable`] and [`Error::PartitionsOverlap`].
     ///
     /// # Examples
     ///
     /// ```
-    /// # use globally_unique_id_partition_table::{BlockSize, Entry, LogicalBlockAddress, PartitionTable};
-    /// # use globally_unique_id_partition_table::guid::types;
+    /// # use globally_unique_id_partition_table::{BlockSize, Entry, LogicalBlockAddress, PartitionTable, guid::types};
     /// # use uuid::Uuid;
     /// # let disk_guid = Uuid::nil();
     /// # let part_guid = Uuid::nil();

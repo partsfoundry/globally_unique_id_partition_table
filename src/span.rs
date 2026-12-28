@@ -285,9 +285,12 @@ mod tests {
             ),
             Err(SpanError::BlockOverflow)
         );
-        let whole_address_space =
-            Span::covering(ByteOffset::new(0), ByteLength::new(u64::MAX), BlockSize::new(1))
-                .unwrap();
+        let whole_address_space = Span::covering(
+            ByteOffset::new(0),
+            ByteLength::new(u64::MAX),
+            BlockSize::new(1),
+        )
+        .unwrap();
         assert_eq!(
             whole_address_space.buffer_size_bytes(BlockSize::new(2)),
             Err(SpanError::BufferOverflow)

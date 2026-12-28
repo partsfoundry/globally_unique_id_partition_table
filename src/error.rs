@@ -234,11 +234,9 @@ pub enum Error {
     ///
     /// Name: ratified 2026-12-27.
     ZeroBlockCount,
-    /// (`AddressOverflow`, the UEFI specification section 5.3): the table's address arithmetic
-    /// overflows.
+    /// The table's address arithmetic overflows a `u64`.
     ///
     /// Name: ratified 2026-12-27.
-    #[doc(alias = "address arithmetic overflow")]
     AddressOverflow,
     /// The primary entry array sits at or below the header at LBA 1.
     ///
@@ -470,33 +468,213 @@ pub enum EntryRangeError {
 #[doc(alias = "MBR")]
 pub use ::master_boot_record::protective::ValidateError as MasterBootRecordError;
 
-impl Error {
-    /// Format the block-size, header and entry-array refusals.
-    fn fmt_table(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Error::BlockSizeTooSmall { size_bytes } => {
-                write!(
-                    f,
-                    "logical block size {} is under 512 bytes",
-                    size_bytes.size_bytes()
-                )
-            }
-            Error::BlockSizeTooLarge { size_bytes } => {
-                write!(
-                    f,
-                    "logical block size {} is over 4096 bytes",
-                    size_bytes.size_bytes()
-                )
-            }
+fn fmt_block_size_too_small(
+    f: &mut core::fmt::Formatter<'_>,
+    size_bytes: BlockSize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "logical block size {} is under 512 bytes",
+        size_bytes.size_bytes()
+    )
+}
+
+fn fmt_block_size_too_large(
+    f: &mut core::fmt::Formatter<'_>,
+    size_bytes: BlockSize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "logical block size {} is over 4096 bytes",
+        size_bytes.size_bytes()
+    )
+}
+
+fn fmt_block_size_not_power_of_two(
+    f: &mut core::fmt::Formatter<'_>,
+    size_bytes: BlockSize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "logical block size {} is not a power of two",
+        size_bytes.size_bytes()
+    )
+}
+
+fn fmt_header_crc(
+    f: &mut core::fmt::Formatter<'_>,
+    stored: u32,
+    computed: u32,
+) -> core::fmt::Result {
+    write!(f, "header CRC {stored:#010x}, computed {computed:#010x}")
+}
+
+fn fmt_entry_array_truncated(
+    f: &mut core::fmt::Formatter<'_>,
+    needed_bytes: usize,
+    supplied_length_bytes: usize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "entry array needs {needed_bytes} bytes, {supplied_length_bytes} supplied"
+    )
+}
+
+fn fmt_entry_array_too_short(
+    f: &mut core::fmt::Formatter<'_>,
+    supplied_length_bytes: usize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "{supplied_length_bytes} bytes is under one 128-byte entry"
+    )
+}
+
+fn fmt_entry_array_not_whole_entry(
+    f: &mut core::fmt::Formatter<'_>,
+    supplied_length_bytes: usize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "{supplied_length_bytes} bytes is not a whole number of 128-byte entries"
+    )
+}
+
+fn fmt_entry_array_too_many_entries(
+    f: &mut core::fmt::Formatter<'_>,
+    supplied_length_bytes: usize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "{supplied_length_bytes} bytes holds more than u32::MAX entries"
+    )
+}
+
+fn fmt_entry_array_crc(
+    f: &mut core::fmt::Formatter<'_>,
+    stored: u32,
+    computed: u32,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "entry array CRC {stored:#010x}, computed {computed:#010x}"
+    )
+}
+
+fn fmt_not_primary(
+    f: &mut core::fmt::Formatter<'_>,
+    my_logical_block_address: LogicalBlockAddress,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "header says it lives at LBA {}, not 1",
+        my_logical_block_address.get()
+    )
+}
+
+fn fmt_not_backup(
+    f: &mut core::fmt::Formatter<'_>,
+    claimed_block: LogicalBlockAddress,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "header says it lives at LBA {}, not the last block",
+        claimed_block.get()
+    )
+}
+
+fn fmt_usable_range(
+    f: &mut core::fmt::Formatter<'_>,
+    first: LogicalBlockAddress,
+    last: LogicalBlockAddress,
+) -> core::fmt::Result {
+    write!(f, "usable range {}..={} is empty", first.get(), last.get())
+}
+
+fn fmt_block_size_mismatch(
+    f: &mut core::fmt::Formatter<'_>,
+    table_logical_block_size_bytes: BlockSize,
+    block_length_bytes: BlockSize,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "the table uses {}-byte logical blocks, the block is {} bytes",
+        table_logical_block_size_bytes.size_bytes(),
+        block_length_bytes.size_bytes()
+    )
+}
+
+fn fmt_partition_range(
+    f: &mut core::fmt::Formatter<'_>,
+    index: usize,
+    offset: ByteOffset,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "partition {index} ends before it starts at byte offset {}",
+        offset.offset_bytes()
+    )
+}
+
+fn fmt_partition_outside_usable(
+    f: &mut core::fmt::Formatter<'_>,
+    index: usize,
+    offset: ByteOffset,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "partition {index} is outside the usable range at byte offset {}",
+        offset.offset_bytes()
+    )
+}
+
+fn fmt_partitions_overlap(
+    f: &mut core::fmt::Formatter<'_>,
+    first: usize,
+    second: usize,
+    offset: ByteOffset,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "partitions {first} and {second} overlap at byte offset {}",
+        offset.offset_bytes()
+    )
+}
+
+fn fmt_disk_too_small(
+    f: &mut core::fmt::Formatter<'_>,
+    blocks: u64,
+    needed_blocks: u64,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "{blocks} blocks is too small for a GPT, {needed_blocks} needed"
+    )
+}
+
+fn fmt_too_many_partitions(
+    f: &mut core::fmt::Formatter<'_>,
+    supplied_partitions: usize,
+    maximum_entries: u32,
+) -> core::fmt::Result {
+    write!(
+        f,
+        "{supplied_partitions} partitions, room for {maximum_entries}"
+    )
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            Error::BlockSizeTooSmall { size_bytes } => fmt_block_size_too_small(f, size_bytes),
+            Error::BlockSizeTooLarge { size_bytes } => fmt_block_size_too_large(f, size_bytes),
             Error::BlockSizeNotPowerOfTwo { size_bytes } => {
-                write!(
-                    f,
-                    "logical block size {} is not a power of two",
-                    size_bytes.size_bytes()
-                )
+                fmt_block_size_not_power_of_two(f, size_bytes)
             }
             Error::Signature => f.write_str("no EFI PART signature: this is not a GPT header"),
-            Error::Revision { found } => write!(f, "GPT revision {found:#010x} is not 1.0"),
+            Error::Revision { found } => {
+                write!(f, "GPT revision {found:#010x} is not 1.0")
+            }
             Error::HeaderSizeTooSmall { size_bytes } => {
                 write!(f, "header size {size_bytes} is under 92 bytes")
             }
@@ -509,9 +687,7 @@ impl Error {
             Error::BlockTailNotZero => {
                 f.write_str("the reserved tail of the header block is not zero")
             }
-            Error::HeaderCrc { stored, computed } => {
-                write!(f, "header CRC {stored:#010x}, computed {computed:#010x}")
-            }
+            Error::HeaderCrc { stored, computed } => fmt_header_crc(f, stored, computed),
             Error::EntrySizeTooSmall { size_bytes } => {
                 write!(f, "entry size {size_bytes} is under 128 bytes")
             }
@@ -525,79 +701,26 @@ impl Error {
             Error::EntryArrayTruncated {
                 needed_bytes,
                 supplied_length_bytes,
-            } => {
-                write!(
-                    f,
-                    "entry array needs {needed_bytes} bytes, {supplied_length_bytes} supplied"
-                )
-            }
+            } => fmt_entry_array_truncated(f, needed_bytes, supplied_length_bytes),
             Error::EntryArrayTooShort {
                 supplied_length_bytes,
-            } => {
-                write!(
-                    f,
-                    "{supplied_length_bytes} bytes is under one 128-byte entry"
-                )
-            }
+            } => fmt_entry_array_too_short(f, supplied_length_bytes),
             Error::EntryArrayNotWholeEntry {
                 supplied_length_bytes,
-            } => {
-                write!(
-                    f,
-                    "{supplied_length_bytes} bytes is not a whole number of 128-byte entries"
-                )
-            }
+            } => fmt_entry_array_not_whole_entry(f, supplied_length_bytes),
             Error::EntryArrayTooManyEntries {
                 supplied_length_bytes,
-            } => {
-                write!(
-                    f,
-                    "{supplied_length_bytes} bytes holds more than u32::MAX entries"
-                )
-            }
-            Error::EntryArrayCrc { stored, computed } => {
-                write!(
-                    f,
-                    "entry array CRC {stored:#010x}, computed {computed:#010x}"
-                )
-            }
-            _ => unreachable!("fmt_table was called for another variant"),
-        }
-    }
-
-    /// Format the geometry, partition and wrapped refusals.
-    fn fmt_geometry(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
+            } => fmt_entry_array_too_many_entries(f, supplied_length_bytes),
+            Error::EntryArrayCrc { stored, computed } => fmt_entry_array_crc(f, stored, computed),
             Error::NotPrimary {
                 my_logical_block_address,
-            } => {
-                write!(
-                    f,
-                    "header says it lives at LBA {}, not 1",
-                    my_logical_block_address.get()
-                )
-            }
-            Error::NotBackup { claimed_block } => {
-                write!(
-                    f,
-                    "header says it lives at LBA {}, not the last block",
-                    claimed_block.get()
-                )
-            }
-            Error::UsableRange { first, last } => {
-                write!(f, "usable range {}..={} is empty", first.get(), last.get())
-            }
+            } => fmt_not_primary(f, my_logical_block_address),
+            Error::NotBackup { claimed_block } => fmt_not_backup(f, claimed_block),
+            Error::UsableRange { first, last } => fmt_usable_range(f, first, last),
             Error::BlockSizeMismatch {
                 table_logical_block_size_bytes,
                 block_length_bytes,
-            } => {
-                write!(
-                    f,
-                    "the table uses {}-byte logical blocks, the block is {} bytes",
-                    table_logical_block_size_bytes.size_bytes(),
-                    block_length_bytes.size_bytes()
-                )
-            }
+            } => fmt_block_size_mismatch(f, table_logical_block_size_bytes, block_length_bytes),
             Error::ZeroBlockCount => f.write_str("the disk has no blocks"),
             Error::AddressOverflow => f.write_str("the table's address arithmetic overflows"),
             Error::EntryArrayAtOrBelowHeader => {
@@ -615,79 +738,25 @@ impl Error {
             Error::BackupArrayOverlapsHeader => {
                 f.write_str("the backup entry array runs into the backup header")
             }
-            Error::PartitionRange { index, offset } => {
-                write!(
-                    f,
-                    "partition {index} ends before it starts at byte offset {}",
-                    offset.offset_bytes()
-                )
-            }
+            Error::PartitionRange { index, offset } => fmt_partition_range(f, index, offset),
             Error::PartitionOutsideUsable { index, offset } => {
-                write!(
-                    f,
-                    "partition {index} is outside the usable range at byte offset {}",
-                    offset.offset_bytes()
-                )
+                fmt_partition_outside_usable(f, index, offset)
             }
             Error::PartitionsOverlap {
                 first,
                 second,
                 offset,
-            } => {
-                write!(
-                    f,
-                    "partitions {first} and {second} overlap at byte offset {}",
-                    offset.offset_bytes()
-                )
-            }
+            } => fmt_partitions_overlap(f, first, second, offset),
             Error::Backup(_) => f.write_str("the backup header disagrees with the primary"),
             Error::MasterBootRecord(_) => f.write_str("the protective MBR is wrong"),
             Error::DiskTooSmall {
                 blocks,
                 needed_blocks,
-            } => {
-                write!(
-                    f,
-                    "{blocks} blocks is too small for a GPT, {needed_blocks} needed"
-                )
-            }
+            } => fmt_disk_too_small(f, blocks, needed_blocks),
             Error::TooManyPartitions {
                 supplied_partitions,
                 maximum_entries,
-            } => {
-                write!(
-                    f,
-                    "{supplied_partitions} partitions, room for {maximum_entries}"
-                )
-            }
-            _ => unreachable!("fmt_geometry was called for another variant"),
-        }
-    }
-}
-
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Error::BlockSizeTooSmall { .. }
-            | Error::BlockSizeTooLarge { .. }
-            | Error::BlockSizeNotPowerOfTwo { .. }
-            | Error::Signature
-            | Error::Revision { .. }
-            | Error::HeaderSizeTooSmall { .. }
-            | Error::HeaderSizePastBlock { .. }
-            | Error::ReservedNotZero
-            | Error::BlockTailNotZero
-            | Error::HeaderCrc { .. }
-            | Error::EntrySizeTooSmall { .. }
-            | Error::EntrySizeNotMultipleOfEight { .. }
-            | Error::ZeroEntryCount
-            | Error::EntryCountOverflow { .. }
-            | Error::EntryArrayTruncated { .. }
-            | Error::EntryArrayTooShort { .. }
-            | Error::EntryArrayNotWholeEntry { .. }
-            | Error::EntryArrayTooManyEntries { .. }
-            | Error::EntryArrayCrc { .. } => self.fmt_table(f),
-            _ => self.fmt_geometry(f),
+            } => fmt_too_many_partitions(f, supplied_partitions, maximum_entries),
         }
     }
 }
