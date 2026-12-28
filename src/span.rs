@@ -277,5 +277,24 @@ mod tests {
             Span::covering(byte_offset(0), byte_length(1), block_size(0)).unwrap_err(),
             SpanError::ZeroTransferSize
         );
+        assert_eq!(
+            Span::covering(
+                ByteOffset::new(u64::MAX),
+                ByteLength::new(1),
+                BlockSize::new(1)
+            ),
+            Err(SpanError::BlockOverflow)
+        );
+        let whole_address_space =
+            Span::covering(ByteOffset::new(0), ByteLength::new(u64::MAX), BlockSize::new(1))
+                .unwrap();
+        assert_eq!(
+            whole_address_space.buffer_size_bytes(BlockSize::new(2)),
+            Err(SpanError::BufferOverflow)
+        );
+        assert_eq!(
+            whole_address_space.buffer_size_bytes(BlockSize::new(0)),
+            Err(SpanError::ZeroTransferSize)
+        );
     }
 }

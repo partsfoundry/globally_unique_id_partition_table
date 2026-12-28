@@ -1239,3 +1239,41 @@ fn table_methods_refuse_a_block_of_another_size() {
             && block_length_bytes.size_bytes() == 512
     ));
 }
+
+/// **The remaining refusals are pinned.** Each went through no test, so a check could stop
+/// refusing and the suite would not notice.
+#[test]
+fn the_remaining_refusals_are_pinned() {
+    assert!(matches!(
+        parse_patched(|b| b[80..84].copy_from_slice(&0u32.to_le_bytes())),
+        Err(Error::ZeroEntryCount)
+    ));
+    assert!(matches!(
+        parse_patched(|b| b[84..88].copy_from_slice(&132u32.to_le_bytes())),
+        Err(Error::EntrySizeNotMultipleOfEight { .. })
+    ));
+    assert!(matches!(
+        parse_patched(|b| set_u64(b, ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS, 1)),
+        Err(Error::EntryArrayAtOrBelowHeader)
+    ));
+    assert!(matches!(
+        parse_patched(|b| set_u64(b, ALTERNATE_LOGICAL_BLOCK_ADDRESS, u64::MAX)),
+        Err(Error::AddressOverflow)
+    ));
+
+    // A declared header size past the block is refused before the CRC is computed, so this block
+    // cannot be reforged.
+    let disk = build(&[]).unwrap();
+    let mut block: [u8; BLOCK] = disk.header().try_into().unwrap();
+    block[12..16].copy_from_slice(&513u32.to_le_bytes());
+    assert!(matches!(
+        PartitionTable::parse(&block, &disk.array),
+        Err(Error::HeaderSizePastBlock { .. })
+    ));
+
+    // A backup header on a disk of zero blocks has no last block to live at.
+    assert!(matches!(
+        PartitionTable::parse_backup(disk.backup(), &disk.array, 0),
+        Err(Error::ZeroBlockCount)
+    ));
+}
