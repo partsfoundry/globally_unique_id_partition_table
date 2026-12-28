@@ -145,13 +145,13 @@ impl<'a> PartitionTable<'a> {
         let array_blocks = array_blocks(&backup, logical_block_size_bytes)?;
         let array_end = backup
             .entry_array_logical_block_address
-            .logical_block_address()
+            .get()
             .checked_add(array_blocks)
             .ok_or(Error::AddressOverflow)?;
         if backup.entry_array_logical_block_address <= backup.last_usable_logical_block_address {
             return Err(Error::UsableRangeReachesBackup);
         }
-        if array_end > backup.my_logical_block_address.logical_block_address() {
+        if array_end > backup.my_logical_block_address.get() {
             return Err(Error::BackupArrayOverlapsHeader);
         }
         Self::checked(
@@ -174,7 +174,7 @@ impl<'a> PartitionTable<'a> {
         // block, so there is one more block than its address.
         let block_count = header
             .alternate_logical_block_address
-            .logical_block_address()
+            .get()
             .checked_add(1)
             .ok_or(Error::AddressOverflow)?;
 
@@ -190,18 +190,14 @@ impl<'a> PartitionTable<'a> {
         // can put any u64 in any of these fields.
         let primary_end = header
             .entry_array_logical_block_address
-            .logical_block_address()
+            .get()
             .checked_add(array_blocks)
             .ok_or(Error::AddressOverflow)?;
         let backup_reserved = array_blocks.checked_add(1).ok_or(Error::AddressOverflow)?;
         if header.entry_array_logical_block_address <= PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS {
             return Err(Error::EntryArrayAtOrBelowHeader);
         }
-        if primary_end
-            > header
-                .first_usable_logical_block_address
-                .logical_block_address()
-        {
+        if primary_end > header.first_usable_logical_block_address.get() {
             return Err(Error::PrimaryTableOverlapsUsable);
         }
         if block_count < backup_reserved {
@@ -209,11 +205,7 @@ impl<'a> PartitionTable<'a> {
         }
         // `>=`, not `>`: `block_count - backup_reserved` IS the backup array's first block (what
         // `backup_entry_array_logical_block_address` computes), so equality puts a usable block inside the backup array.
-        if header
-            .last_usable_logical_block_address
-            .logical_block_address()
-            >= block_count - backup_reserved
-        {
+        if header.last_usable_logical_block_address.get() >= block_count - backup_reserved {
             return Err(Error::UsableRangeReachesBackup);
         }
 
@@ -302,8 +294,7 @@ impl<'a> PartitionTable<'a> {
         let array_blocks = array_bytes.div_ceil(block_size_bytes);
         // LBA 0 is the protective MBR, LBA 1 the header, then the array; the backup is the array
         // again and then the header, at the very end. Everything between is usable.
-        let first_usable =
-            PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.logical_block_address() + 1 + array_blocks;
+        let first_usable = PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.get() + 1 + array_blocks;
         // The smallest disk this table fits on: the primary table, one usable block, the backup
         // array and the backup header.
         let need = first_usable + array_blocks + 2;
@@ -328,7 +319,7 @@ impl<'a> PartitionTable<'a> {
             last_usable_logical_block_address: LogicalBlockAddress::new(last_usable),
             disk_guid,
             entry_array_logical_block_address: LogicalBlockAddress::new(
-                PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.logical_block_address() + 1,
+                PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.get() + 1,
             ),
             entry_count,
             entry_size_bytes: entry::ENTRY_BYTES_U32,
@@ -482,10 +473,7 @@ impl<'a> PartitionTable<'a> {
 
     /// How many blocks the disk has, according to the header (`alternate_logical_block_address + 1`).
     pub fn block_count(&self) -> u64 {
-        self.header
-            .alternate_logical_block_address
-            .logical_block_address()
-            + 1
+        self.header.alternate_logical_block_address.get() + 1
     }
 
     /// First block a partition may occupy.
@@ -521,10 +509,7 @@ impl<'a> PartitionTable<'a> {
     /// Name: ratified 2026-11-20.
     pub fn backup_entry_array_logical_block_address(&self) -> LogicalBlockAddress {
         LogicalBlockAddress::new(
-            self.header
-                .alternate_logical_block_address
-                .logical_block_address()
-                - self.entry_array_blocks(),
+            self.header.alternate_logical_block_address.get() - self.entry_array_blocks(),
         )
     }
 
@@ -711,7 +696,7 @@ pub(crate) fn primary_from_backup(backup: Header, last: u64) -> Header {
         my_logical_block_address: PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS,
         alternate_logical_block_address: LogicalBlockAddress::new(last),
         entry_array_logical_block_address: LogicalBlockAddress::new(
-            PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.logical_block_address() + 1,
+            PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS.get() + 1,
         ),
         ..backup
     }

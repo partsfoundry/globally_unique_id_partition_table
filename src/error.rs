@@ -541,23 +541,18 @@ impl Error {
                 write!(
                     f,
                     "header says it lives at LBA {}, not 1",
-                    my_logical_block_address.logical_block_address()
+                    my_logical_block_address.get()
                 )
             }
             Error::NotBackup { claimed_block } => {
                 write!(
                     f,
                     "header says it lives at LBA {}, not the last block",
-                    claimed_block.logical_block_address()
+                    claimed_block.get()
                 )
             }
             Error::UsableRange { first, last } => {
-                write!(
-                    f,
-                    "usable range {}..={} is empty",
-                    first.logical_block_address(),
-                    last.logical_block_address()
-                )
+                write!(f, "usable range {}..={} is empty", first.get(), last.get())
             }
             Error::BlockSizeMismatch {
                 table_logical_block_size_bytes,

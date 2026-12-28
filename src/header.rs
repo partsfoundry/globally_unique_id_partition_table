@@ -328,31 +328,28 @@ impl Header {
         put64(
             block,
             at::MY_LOGICAL_BLOCK_ADDRESS,
-            self.my_logical_block_address.logical_block_address(),
+            self.my_logical_block_address.get(),
         );
         put64(
             block,
             at::ALTERNATE_LOGICAL_BLOCK_ADDRESS,
-            self.alternate_logical_block_address.logical_block_address(),
+            self.alternate_logical_block_address.get(),
         );
         put64(
             block,
             at::FIRST_USABLE_LOGICAL_BLOCK_ADDRESS,
-            self.first_usable_logical_block_address
-                .logical_block_address(),
+            self.first_usable_logical_block_address.get(),
         );
         put64(
             block,
             at::LAST_USABLE_LOGICAL_BLOCK_ADDRESS,
-            self.last_usable_logical_block_address
-                .logical_block_address(),
+            self.last_usable_logical_block_address.get(),
         );
         block[at::DISK_GUID..at::DISK_GUID + 16].copy_from_slice(&guid::to_disk(self.disk_guid));
         put64(
             block,
             at::ENTRY_ARRAY_LOGICAL_BLOCK_ADDRESS,
-            self.entry_array_logical_block_address
-                .logical_block_address(),
+            self.entry_array_logical_block_address.get(),
         );
         put32(block, at::ENTRY_COUNT, self.entry_count);
         put32(block, at::ENTRY_BYTES, self.entry_size_bytes);

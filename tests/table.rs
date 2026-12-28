@@ -100,28 +100,14 @@ fn a_table_we_build_is_a_table_we_parse() {
     assert_eq!(table.disk_guid(), DISK);
     assert_eq!(table.block_count(), BLOCKS);
     assert_eq!(table.entry_count(), DEFAULT_ENTRY_COUNT);
+    assert_eq!(table.first_usable_logical_block_address().get(), 34);
+    assert_eq!(table.last_usable_logical_block_address().get(), BLOCKS - 34);
     assert_eq!(
-        table
-            .first_usable_logical_block_address()
-            .logical_block_address(),
-        34
-    );
-    assert_eq!(
-        table
-            .last_usable_logical_block_address()
-            .logical_block_address(),
-        BLOCKS - 34
-    );
-    assert_eq!(
-        table
-            .backup_header_logical_block_address()
-            .logical_block_address(),
+        table.backup_header_logical_block_address().get(),
         BLOCKS - 1
     );
     assert_eq!(
-        table
-            .backup_entry_array_logical_block_address()
-            .logical_block_address(),
+        table.backup_entry_array_logical_block_address().get(),
         BLOCKS - 33
     );
 
@@ -136,32 +122,15 @@ fn header_accessors_expose_the_decoded_fields() {
     let disk = build(&[]).unwrap();
     let header = Header::decode(disk.header()).unwrap();
 
-    assert_eq!(header.my_logical_block_address().logical_block_address(), 1);
+    assert_eq!(header.my_logical_block_address().get(), 1);
+    assert_eq!(header.alternate_logical_block_address().get(), BLOCKS - 1);
+    assert_eq!(header.first_usable_logical_block_address().get(), 34);
     assert_eq!(
-        header
-            .alternate_logical_block_address()
-            .logical_block_address(),
-        BLOCKS - 1
-    );
-    assert_eq!(
-        header
-            .first_usable_logical_block_address()
-            .logical_block_address(),
-        34
-    );
-    assert_eq!(
-        header
-            .last_usable_logical_block_address()
-            .logical_block_address(),
+        header.last_usable_logical_block_address().get(),
         BLOCKS - 34
     );
     assert_eq!(header.disk_guid(), DISK);
-    assert_eq!(
-        header
-            .entry_array_logical_block_address()
-            .logical_block_address(),
-        2
-    );
+    assert_eq!(header.entry_array_logical_block_address().get(), 2);
     assert_eq!(header.entry_count(), DEFAULT_ENTRY_COUNT);
     assert_eq!(header.entry_size_bytes(), entry::ENTRY_BYTES as u32);
     assert_eq!(
@@ -170,16 +139,8 @@ fn header_accessors_expose_the_decoded_fields() {
     );
 
     let backup = Header::decode(disk.backup()).unwrap();
-    assert_eq!(
-        backup.my_logical_block_address().logical_block_address(),
-        BLOCKS - 1
-    );
-    assert_eq!(
-        backup
-            .alternate_logical_block_address()
-            .logical_block_address(),
-        1
-    );
+    assert_eq!(backup.my_logical_block_address().get(), BLOCKS - 1);
+    assert_eq!(backup.alternate_logical_block_address().get(), 1);
 }
 
 /// Encoding a header refuses anything that is not an accepted logical block size, before it writes.
@@ -214,22 +175,13 @@ fn a_4k_native_disk_works_and_the_geometry_moves() {
     assert_eq!(table.logical_block_size_bytes().size_bytes(), 4096);
     assert_eq!(table.entry_array_blocks(), 4, "16 KiB in 4 KiB blocks");
     assert_eq!(
-        table
-            .first_usable_logical_block_address()
-            .logical_block_address(),
+        table.first_usable_logical_block_address().get(),
         6,
         "MBR, header, four array blocks"
     );
+    assert_eq!(table.last_usable_logical_block_address().get(), 8192 - 6);
     assert_eq!(
-        table
-            .last_usable_logical_block_address()
-            .logical_block_address(),
-        8192 - 6
-    );
-    assert_eq!(
-        table
-            .backup_entry_array_logical_block_address()
-            .logical_block_address(),
+        table.backup_entry_array_logical_block_address().get(),
         8192 - 5
     );
     table.check_backup(disk.backup(), &disk.array).unwrap();
@@ -361,8 +313,8 @@ fn a_partition_of_exactly_one_block_is_legal() {
     let (_, e) = table.partitions().next().unwrap();
     assert_eq!(
         (
-            e.first_logical_block_address().logical_block_address(),
-            e.last_logical_block_address().logical_block_address()
+            e.first_logical_block_address().get(),
+            e.last_logical_block_address().get()
         ),
         (2048, 2048)
     );
@@ -383,16 +335,9 @@ fn a_disk_too_small_for_its_own_table_is_refused() {
         })
     ));
     let table = PartitionTable::create(DISK, block_size(BLOCK), 68, &[], &mut array).unwrap();
+    assert_eq!(table.first_usable_logical_block_address().get(), 34);
     assert_eq!(
-        table
-            .first_usable_logical_block_address()
-            .logical_block_address(),
-        34
-    );
-    assert_eq!(
-        table
-            .last_usable_logical_block_address()
-            .logical_block_address(),
+        table.last_usable_logical_block_address().get(),
         34,
         "exactly one usable block"
     );
@@ -404,12 +349,7 @@ fn the_entry_array_buffer_sets_the_entry_count() {
     let table = PartitionTable::create(DISK, block_size(BLOCK), 1024, &[], &mut small).unwrap();
     assert_eq!(table.entry_count(), 4);
     assert_eq!(table.entry_array_blocks(), 1, "512 bytes is one block");
-    assert_eq!(
-        table
-            .first_usable_logical_block_address()
-            .logical_block_address(),
-        3
-    );
+    assert_eq!(table.first_usable_logical_block_address().get(), 3);
 
     let mut ragged = [0u8; 100];
     assert!(matches!(
@@ -508,7 +448,7 @@ fn the_backup_header_is_not_a_primary() {
         Err(Error::NotPrimary {
             my_logical_block_address,
             ..
-        }) if my_logical_block_address.logical_block_address() == BLOCKS - 1
+        }) if my_logical_block_address.get() == BLOCKS - 1
     ));
     // It is still a valid header on its own terms, which is why the check has to be explicit.
     assert!(Header::decode(disk.backup()).is_ok());
@@ -745,24 +685,18 @@ fn an_entry_is_exactly_its_bytes() {
     assert_eq!(bytes.len(), 128);
     assert_eq!(
         &bytes[32..40],
-        &e.first_logical_block_address()
-            .logical_block_address()
-            .to_le_bytes()
+        &e.first_logical_block_address().get().to_le_bytes()
     );
     assert_eq!(
         &bytes[40..48],
-        &e.last_logical_block_address()
-            .logical_block_address()
-            .to_le_bytes()
+        &e.last_logical_block_address().get().to_le_bytes()
     );
     assert_eq!(bytes[48], 0b101);
     assert_eq!(Entry::decode(&bytes), e);
     assert_eq!(Entry::decode(&[0u8; 128]), Entry::UNUSED);
     assert_eq!(
         e.blocks(),
-        Ok(e.last_logical_block_address().logical_block_address()
-            - e.first_logical_block_address().logical_block_address()
-            + 1)
+        Ok(e.last_logical_block_address().get() - e.first_logical_block_address().get() + 1)
     );
 
     let backwards = Entry::new(types::LINUX_FILESYSTEM, PART, lba(20), lba(10));
@@ -868,8 +802,8 @@ fn a_one_block_usable_range_is_a_range_and_a_backwards_one_is_not() {
             first,
             last,
             ..
-        }) if first.logical_block_address() == PRIMARY_END
-            && last.logical_block_address() == PRIMARY_END - 1
+        }) if first.get() == PRIMARY_END
+            && last.get() == PRIMARY_END - 1
     ));
 }
 
@@ -1027,7 +961,7 @@ fn a_partition_on_the_first_usable_block_is_inside_the_range() {
             .unwrap()
             .1
             .first_logical_block_address()
-            .logical_block_address(),
+            .get(),
         34
     );
 }
@@ -1144,12 +1078,8 @@ fn parse_backup_returns_the_table_write_backup_header_described() {
                 });
             assert_eq!(again.header(), table.header());
             assert_eq!(
-                again
-                    .backup_entry_array_logical_block_address()
-                    .logical_block_address(),
-                table
-                    .backup_entry_array_logical_block_address()
-                    .logical_block_address()
+                again.backup_entry_array_logical_block_address().get(),
+                table.backup_entry_array_logical_block_address().get()
             );
         }
     }
@@ -1166,12 +1096,8 @@ fn parse_backup_bounds_the_backup_array_on_both_sides() {
     let table = PartitionTable::parse(disk.header(), &disk.array).unwrap();
     let canonical = Header::decode(disk.backup()).unwrap();
     assert_eq!(
-        canonical
-            .entry_array_logical_block_address()
-            .logical_block_address(),
-        table
-            .backup_entry_array_logical_block_address()
-            .logical_block_address()
+        canonical.entry_array_logical_block_address().get(),
+        table.backup_entry_array_logical_block_address().get()
     );
     let mut canonical_block = [0u8; BLOCK];
     canonical.encode_into(&mut canonical_block).unwrap();
@@ -1193,12 +1119,8 @@ fn parse_backup_bounds_the_backup_array_on_both_sides() {
     };
 
     let (array, usable) = (
-        canonical
-            .entry_array_logical_block_address()
-            .logical_block_address(),
-        canonical
-            .last_usable_logical_block_address()
-            .logical_block_address(),
+        canonical.entry_array_logical_block_address().get(),
+        canonical.last_usable_logical_block_address().get(),
     );
     assert_eq!(parse(array, usable), Ok(()));
     // One block of slack between the last usable block and the array, and the array ends a block

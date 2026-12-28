@@ -265,8 +265,8 @@ impl Entry {
     /// # Ok::<(), EntryRangeError>(())
     /// ```
     pub const fn blocks(&self) -> Result<u64, EntryRangeError> {
-        let first = self.first_logical_block_address.logical_block_address();
-        let last = self.last_logical_block_address.logical_block_address();
+        let first = self.first_logical_block_address.get();
+        let last = self.last_logical_block_address.get();
         match last.checked_sub(first) {
             Some(span) => match span.checked_add(1) {
                 Some(count) => Ok(count),
@@ -372,18 +372,9 @@ impl Entry {
         bytes[at::UNIQUE_GUID..at::UNIQUE_GUID + 16]
             .copy_from_slice(&guid::to_disk(self.unique_guid));
         bytes[at::FIRST_LOGICAL_BLOCK_ADDRESS..at::FIRST_LOGICAL_BLOCK_ADDRESS + 8]
-            .copy_from_slice(
-                &self
-                    .first_logical_block_address
-                    .logical_block_address()
-                    .to_le_bytes(),
-            );
-        bytes[at::LAST_LOGICAL_BLOCK_ADDRESS..at::LAST_LOGICAL_BLOCK_ADDRESS + 8].copy_from_slice(
-            &self
-                .last_logical_block_address
-                .logical_block_address()
-                .to_le_bytes(),
-        );
+            .copy_from_slice(&self.first_logical_block_address.get().to_le_bytes());
+        bytes[at::LAST_LOGICAL_BLOCK_ADDRESS..at::LAST_LOGICAL_BLOCK_ADDRESS + 8]
+            .copy_from_slice(&self.last_logical_block_address.get().to_le_bytes());
         bytes[at::ATTRIBUTES..at::ATTRIBUTES + 8].copy_from_slice(&self.attributes.to_le_bytes());
         for (i, unit) in self.name.iter().enumerate() {
             let o = at::NAME + i * 2;
@@ -400,10 +391,8 @@ impl Entry {
     pub const fn overlaps(&self, other: &Entry) -> bool {
         self.is_used()
             && other.is_used()
-            && self.first_logical_block_address.logical_block_address()
-                <= other.last_logical_block_address.logical_block_address()
-            && other.first_logical_block_address.logical_block_address()
-                <= self.last_logical_block_address.logical_block_address()
+            && self.first_logical_block_address.get() <= other.last_logical_block_address.get()
+            && other.first_logical_block_address.get() <= self.last_logical_block_address.get()
     }
 }
 

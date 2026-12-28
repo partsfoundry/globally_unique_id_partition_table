@@ -202,12 +202,11 @@ fn create_never_lays_out_a_table_parse_would_reject() {
     assert!(h.first_usable_logical_block_address <= h.last_usable_logical_block_address);
     assert!(h.entry_array_logical_block_address > PRIMARY_HEADER_LOGICAL_BLOCK_ADDRESS);
     assert!(
-        h.entry_array_logical_block_address.logical_block_address() + span
-            <= h.first_usable_logical_block_address.logical_block_address()
+        h.entry_array_logical_block_address.get() + span
+            <= h.first_usable_logical_block_address.get()
     );
     assert!(
-        h.last_usable_logical_block_address.logical_block_address() + span
-            < h.alternate_logical_block_address.logical_block_address()
+        h.last_usable_logical_block_address.get() + span < h.alternate_logical_block_address.get()
     );
 
     // And the partition it was given is inside the usable range it chose, or create refused.
@@ -218,13 +217,8 @@ fn create_never_lays_out_a_table_parse_would_reject() {
     // The backup table lands exactly below the backup header, which is what check_backup
     // compares the backup's own entry_array_logical_block_address against.
     assert_eq!(
-        table
-            .backup_entry_array_logical_block_address()
-            .logical_block_address()
-            + span,
-        table
-            .backup_header_logical_block_address()
-            .logical_block_address()
+        table.backup_entry_array_logical_block_address().get() + span,
+        table.backup_header_logical_block_address().get()
     );
 }
 
@@ -242,8 +236,8 @@ fn an_entries_block_count_never_panics_and_is_exact() {
         LogicalBlockAddress::new(kani::any()),
         LogicalBlockAddress::new(kani::any()),
     );
-    let first = entry.first_logical_block_address.logical_block_address();
-    let last = entry.last_logical_block_address.logical_block_address();
+    let first = entry.first_logical_block_address.get();
+    let last = entry.last_logical_block_address.get();
     if last < first {
         assert_eq!(entry.blocks(), Err(EntryRangeError::EndsBeforeStart));
     } else {
@@ -290,23 +284,12 @@ fn a_backup_header_restores_the_table_it_was_written_from() {
 
     let backup = table.backup_header();
     let last = blocks - 1;
-    assert_eq!(
-        backup.my_logical_block_address.logical_block_address(),
-        last
-    );
-    assert_eq!(
-        backup
-            .alternate_logical_block_address
-            .logical_block_address(),
-        1
-    );
+    assert_eq!(backup.my_logical_block_address.get(), last);
+    assert_eq!(backup.alternate_logical_block_address.get(), 1);
     assert!(backup.entry_array_logical_block_address > backup.last_usable_logical_block_address);
     assert!(
-        u128::from(
-            backup
-                .entry_array_logical_block_address
-                .logical_block_address()
-        ) + u128::from(table.entry_array_blocks())
+        u128::from(backup.entry_array_logical_block_address.get())
+            + u128::from(table.entry_array_blocks())
             <= u128::from(last)
     );
     assert_eq!(table::primary_from_backup(backup, last), *table.header());
@@ -520,13 +503,8 @@ fn the_table_checks_are_total_on_one_entry() {
     if let Ok(table) = PartitionTable::checked(header, &array, BlockSize::new(MINIMUM_BLOCK_BYTES))
     {
         assert!(
-            table
-                .primary_entry_array_logical_block_address()
-                .logical_block_address()
-                + table.entry_array_blocks()
-                <= table
-                    .first_usable_logical_block_address()
-                    .logical_block_address()
+            table.primary_entry_array_logical_block_address().get() + table.entry_array_blocks()
+                <= table.first_usable_logical_block_address().get()
         );
         assert!(
             table.last_usable_logical_block_address()

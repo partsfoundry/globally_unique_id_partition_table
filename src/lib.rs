@@ -67,10 +67,11 @@ use uuid::Uuid;
 /// ```
 /// use globally_unique_id_partition_table::LogicalBlockAddress;
 /// let lba = LogicalBlockAddress::new(2048);
-/// assert_eq!(lba.logical_block_address(), 2048);
+/// assert_eq!(lba.get(), 2048);
 /// ```
 ///
-/// Name: ratified 2026-12-27.
+/// Name: ratified 2026-12-28.
+#[doc(alias = "LBA")]
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct LogicalBlockAddress(u64);
@@ -78,15 +79,15 @@ pub struct LogicalBlockAddress(u64);
 impl LogicalBlockAddress {
     /// A logical block address named by its block number.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn new(logical_block_address: u64) -> Self {
         Self(logical_block_address)
     }
 
     /// The block number this address names.
     ///
-    /// Name: ratified 2026-12-27.
-    pub const fn logical_block_address(self) -> u64 {
+    /// Name: ratified 2026-12-28.
+    pub const fn get(self) -> u64 {
         self.0
     }
 }
@@ -104,7 +105,7 @@ impl LogicalBlockAddress {
 /// assert_eq!(size.size_bytes(), 512);
 /// ```
 ///
-/// Name: ratified 2026-12-27.
+/// Name: ratified 2026-12-28.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct BlockSize(usize);
@@ -112,14 +113,14 @@ pub struct BlockSize(usize);
 impl BlockSize {
     /// A block size in bytes.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn new(size_bytes: usize) -> Self {
         Self(size_bytes)
     }
 
     /// The size in bytes.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn size_bytes(self) -> usize {
         self.0
     }
@@ -138,7 +139,7 @@ impl BlockSize {
 /// assert_eq!(offset.offset_bytes(), 512);
 /// ```
 ///
-/// Name: ratified 2026-12-27.
+/// Name: ratified 2026-12-28.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ByteOffset(u64);
@@ -146,14 +147,14 @@ pub struct ByteOffset(u64);
 impl ByteOffset {
     /// A byte offset from the start of the disk.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn new(offset_bytes: u64) -> Self {
         Self(offset_bytes)
     }
 
     /// The offset in bytes.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn offset_bytes(self) -> u64 {
         self.0
     }
@@ -172,7 +173,7 @@ impl ByteOffset {
 /// assert_eq!(length.length_bytes(), 16384);
 /// ```
 ///
-/// Name: ratified 2026-12-27.
+/// Name: ratified 2026-12-28.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ByteLength(u64);
@@ -180,14 +181,14 @@ pub struct ByteLength(u64);
 impl ByteLength {
     /// A length in bytes.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn new(length_bytes: u64) -> Self {
         Self(length_bytes)
     }
 
     /// The length in bytes.
     ///
-    /// Name: ratified 2026-12-27.
+    /// Name: ratified 2026-12-28.
     pub const fn length_bytes(self) -> u64 {
         self.0
     }
