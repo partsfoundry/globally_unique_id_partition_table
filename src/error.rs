@@ -8,6 +8,18 @@ use crate::{BlockSize, ByteOffset, LogicalBlockAddress};
 ///
 /// One variant per rule, carrying the numbers that make the failure diagnosable, because "invalid
 /// GPT" is useless to somebody holding the only copy of their data.
+///
+/// Every variant with named fields is `#[non_exhaustive]`, so a caller outside this crate reads
+/// its fields with pattern matching and cannot build one.
+///
+/// # Examples
+///
+/// A named-field variant cannot be built from outside the crate.
+///
+/// ```compile_fail
+/// use globally_unique_id_partition_table::Error;
+/// let _ = Error::Revision { found: 2 };
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -15,6 +27,7 @@ pub enum Error {
     /// [`is_block_size_ok`](crate::is_block_size_ok).
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     BlockSizeTooSmall {
         /// The length of the block the caller supplied, in bytes.
         ///
@@ -25,6 +38,7 @@ pub enum Error {
     /// [`is_block_size_ok`](crate::is_block_size_ok).
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     BlockSizeTooLarge {
         /// The length of the block the caller supplied, in bytes.
         ///
@@ -35,6 +49,7 @@ pub enum Error {
     /// two. See [`is_block_size_ok`](crate::is_block_size_ok).
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     BlockSizeNotPowerOfTwo {
         /// The length of the block the caller supplied, in bytes.
         ///
@@ -45,6 +60,7 @@ pub enum Error {
     /// which is a normal answer rather than a corruption.
     Signature,
     /// A revision other than [`header::REVISION`](crate::header::REVISION). Refused rather than guessed at.
+    #[non_exhaustive]
     Revision {
         /// The revision the header declares.
         ///
@@ -54,6 +70,7 @@ pub enum Error {
     /// `HeaderSize` is under 92 bytes.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     HeaderSizeTooSmall {
         /// The header size the header declares, in bytes.
         ///
@@ -63,6 +80,7 @@ pub enum Error {
     /// `HeaderSize` is past the end of the block.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     HeaderSizePastBlock {
         /// The header size the header declares, in bytes.
         ///
@@ -74,6 +92,7 @@ pub enum Error {
     /// A non-zero byte after the header in its block, which UEFI 2.10 section 5.3.2 forbids.
     BlockTailNotZero,
     /// The header's own CRC does not match its bytes. Something rewrote part of the header.
+    #[non_exhaustive]
     HeaderCrc {
         /// The CRC the header stores.
         stored: u32,
@@ -83,6 +102,7 @@ pub enum Error {
     /// `SizeOfPartitionEntry` is under 128 bytes.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntrySizeTooSmall {
         /// The entry size the header declares, in bytes.
         ///
@@ -92,6 +112,7 @@ pub enum Error {
     /// `SizeOfPartitionEntry` is not a multiple of 8.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntrySizeNotMultipleOfEight {
         /// The entry size the header declares, in bytes.
         ///
@@ -105,6 +126,7 @@ pub enum Error {
     /// `NumberOfPartitionEntries` is so large that the array cannot be addressed.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntryCountOverflow {
         /// The entry count the header declares.
         ///
@@ -115,6 +137,7 @@ pub enum Error {
     /// corrupt disk: a caller that read too few blocks.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntryArrayTruncated {
         /// The bytes the header says the array has.
         ///
@@ -129,6 +152,7 @@ pub enum Error {
     /// under one 128-byte entry.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntryArrayTooShort {
         /// The length of the buffer the caller supplied, in bytes.
         ///
@@ -140,6 +164,7 @@ pub enum Error {
     /// `NumberOfPartitionEntries`, so it cannot be a fractional entry.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntryArrayNotWholeEntry {
         /// The length of the buffer the caller supplied, in bytes.
         ///
@@ -150,6 +175,7 @@ pub enum Error {
     /// holding more than `u32::MAX` entries.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     EntryArrayTooManyEntries {
         /// The length of the buffer the caller supplied, in bytes.
         ///
@@ -159,6 +185,7 @@ pub enum Error {
     /// The entry array's CRC does not match the header's record of it. Either the array is
     /// corrupt or it was read from the wrong block: the header's array location is not always
     /// block 2.
+    #[non_exhaustive]
     EntryArrayCrc {
         /// The CRC the header stores for the array.
         stored: u32,
@@ -169,17 +196,20 @@ pub enum Error {
     /// somewhere other than LBA 1. A backup header goes to
     /// [`PartitionTable::check_backup`](crate::PartitionTable::check_backup), which knows what to compare it
     /// against.
+    #[non_exhaustive]
     NotPrimary {
         /// The block the header says it lives at.
         my_logical_block_address: LogicalBlockAddress,
     },
     /// [`PartitionTable::parse_backup`](crate::PartitionTable::parse_backup)
     /// was given a header that says it lives somewhere other than the last block of the disk.
+    #[non_exhaustive]
     NotBackup {
         /// The block the header says it lives at.
         claimed_block: LogicalBlockAddress,
     },
     /// `FirstUsableLBA` is above `LastUsableLBA`, so the disk has no usable blocks at all.
+    #[non_exhaustive]
     UsableRange {
         /// The header's first usable block.
         first: LogicalBlockAddress,
@@ -189,6 +219,7 @@ pub enum Error {
     /// A table method was handed a block whose length differs from the table's logical block size.
     ///
     /// Name: ratified 2026-12-27.
+    #[non_exhaustive]
     BlockSizeMismatch {
         /// The logical block size the table counts in.
         ///
@@ -230,6 +261,7 @@ pub enum Error {
     /// Name: ratified 2026-12-27.
     BackupArrayOverlapsHeader,
     /// A used entry with `last_logical_block_address < first_logical_block_address`, which is not a partition.
+    #[non_exhaustive]
     PartitionRange {
         /// The entry's zero-based index in the array.
         index: usize,
@@ -240,6 +272,7 @@ pub enum Error {
     },
     /// A used entry that starts below `FirstUsableLBA` or ends above `LastUsableLBA`. This is the
     /// check that catches a table copied onto a smaller disk.
+    #[non_exhaustive]
     PartitionOutsideUsable {
         /// The entry's zero-based index in the array.
         index: usize,
@@ -250,6 +283,7 @@ pub enum Error {
     },
     /// Two used entries claim a block in common. Zero-indexed, and always reported with the lower
     /// index first.
+    #[non_exhaustive]
     PartitionsOverlap {
         /// The lower entry index.
         first: usize,
@@ -269,6 +303,7 @@ pub enum Error {
     MasterBootRecord(MasterBootRecordError),
     /// [`PartitionTable::create`](crate::PartitionTable::create) was asked to build a table on a disk with
     /// no room for the tables themselves.
+    #[non_exhaustive]
     DiskTooSmall {
         /// The blocks the disk has.
         blocks: u64,
@@ -278,6 +313,7 @@ pub enum Error {
         needed_blocks: u64,
     },
     /// More partitions than the entry array has room for.
+    #[non_exhaustive]
     TooManyPartitions {
         /// The partitions the caller supplied.
         ///
